@@ -1,7 +1,24 @@
 # Seria 3: sito 100 strategii w jedną noc — projekt badania
 
-Data: 26.11.2026. Autor: Claude (wykonawca). **Status: PROJEKT. Czeka na uzgodnienie z koordynatorem
-i akceptację Karola.** Do akceptacji nic nie jest liczone na danych rynkowych.
+Data: 26.11.2026, poprawki po uwagach koordynatora tego samego dnia. Autor: Claude (wykonawca).
+**Status: PROJEKT. Czeka na rozstrzygnięcie punktu 0 przez Karola, potem na jego akceptację.**
+Do akceptacji nic nie jest liczone na danych rynkowych.
+
+## 0. Sprawa otwarta: przy 2 500 USD koszyk B jest prawie niewykonalny
+
+Najmniejsze pozycje (z `UNIWERSUM_DANE_2500.md`): XAUUSD+ 3 625 USD, XAGUSD 2 145, GBPUSD+ 1 309,
+EURUSD+ 1 097, USOUSD 844, SP500.r 717, AUDUSD+ 666, BTCUSD 615, ETHUSD 17. Przy limicie 50% kapitału
+na rynek (1 250 USD) złota, srebra i GBPUSD+ nie da się trzymać wcale, a przy wagach odwrotnych do
+zmienności prawie każdy przydział poza ETHUSD jest mniejszy od najmniejszego lota. Ranking w lotach byłby
+w praktyce rankingiem odmian „ETH plus gotówka”. Pełny koszyk B staje się wykonalny dopiero przy kapitale
+rzędu 90 000 USD. Dwie drogi, wybiera Karol (pyta go koordynator):
+
+- **A. Sito w widoku modelu:** wagi ciągłe, bez zaokrąglania do lota, z pełnymi kosztami (spread, prowizja,
+  finansowanie). Odpowiada na pytanie, czy w tych rodzinach jest przewaga. Raport mówi wprost, że przy
+  2 500 USD taki wynik jest niewykonalny; wykonalność (kapitał albo inne instrumenty) to osobna decyzja.
+- **B. Wstrzymanie serii 3** do decyzji o kierunku (kapitał albo instrumenty), otwartej od 21.11.
+
+Dalsze punkty opisują wariant A; punkt 4 o lotach dotyczy go tylko jako informacji o wykonalności.
 
 ## 1. Po co i czego to nie da
 
@@ -29,19 +46,29 @@ nie dopuszcza do DEMO ani do LIVE.
 |---|---|---|
 | Rozgrzewka | 18.03.2018 – ok. 03.2019 | historia do pierwszych decyzji (do 252 świec) |
 | Wybór | do 31.12.2022 | ranking i wybór kandydatów |
-| Walidacja | 01.01.2023 – 31.12.2024 | werdykt kandydatów, raz, bez poprawek |
+| Walidacja słaba | 01.01.2023 – 31.12.2024 | werdykt kandydatów, raz, bez poprawek |
 | Oglądany | od 01.01.2025 | tylko w raporcie; ten okres widzieliśmy już wiele razy |
 | Papier | od dnia akceptacji | jedyny niezależny sprawdzian |
 
-Okres 2023–2024 był częścią strojenia H2 i H3 (24 warianty), więc nie jest zupełnie świeży. Raport napisze to wprost.
+Okres 2023–2024 nie jest świeży: był częścią strojenia H2 i H3 i okresem przed próbą serii 2. Dlatego raport
+nazywa go „walidacją słabą”. Jedynym niezależnym sprawdzianem jest papier.
+
+**Najbardziej prawdopodobny wynik to zero kandydatów.** Przy 160 próbach (60 dotychczasowych + 100) i około
+4 latach okresu wyboru próg Deflated Sharpe ≥ 0,95 wymaga rocznego Sharpe'a rzędu 1,5 lub więcej. Żadna
+dotychczasowa hipoteza nie zbliżyła się do tego poziomu. Karol powinien to wiedzieć przed akceptacją.
 
 ## 4. Wspólne zasady wszystkich strategii
 
-- Kapitał 2 500 USD, łączna ekspozycja G ≤ 1 (bez dźwigni), najwyżej 50% kapitału na rynek.
-- Wielkość pozycji: `astraljet.lab.position_sizing`, w lotach, zaokrąglenie w dół.
+- Łączna ekspozycja G ≤ 1 (bez dźwigni), najwyżej 50% kapitału na rynek.
+- Ranking (wariant A z punktu 0): widok modelu, wagi ciągłe bez zaokrąglania do lota.
+- Osobna tabela wykonalności: te same wagi przeliczone na loty przy 2 500 USD
+  (`astraljet.lab.position_sizing`, zaokrąglenie w dół) — ile rynków i jaka część wagi da się w ogóle otworzyć.
 - Wykonanie na otwarciu następnej świecy po decyzji. Warianty z opóźnieniem o jedną świecę są raportowane.
 - Koszty jak w serii 2: bazowy (połowa spreadu + 1 pb na stronę, finansowanie z danych brokera)
   i stresowy (pełny spread + 2 pb, finansowanie × 1,5 + 1 pp). Spread z pomiaru na tickach tam, gdzie jest.
+- Prowizja według tabeli brokera (rachunek RAW ECN): Forex i metale szlachetne 6 USD za lot w obie strony,
+  czyli 3 USD za stronę **od pełnego lota** (proporcjonalnie do wolumenu); ETF-y 6 USD za stronę transakcji;
+  indeksy, ropa i krypto 0. Silnik liczy prowizję od lota, nie tylko stałą kwotę za transakcję.
 - Waga w obrębie wybranych rynków: odwrotność zmienności z 60 dni, chyba że rodzina mówi inaczej.
 - Rebalans miesięczny, chyba że rodzina mówi inaczej.
 
@@ -71,15 +98,19 @@ Punkt odniesienia (kup i trzymaj koszyk, waga 1/zmienność) jest raportowany, a
 
 1. **Lista i reguły zapisane przed liczeniem.** Ten plik, po akceptacji, ma status ZAAKCEPTOWANE. Po
    wynikach nic nie zmieniamy; poprawiona strategia to nowa próba w rejestrze.
-2. **Wszystkie 100 w raporcie i w rejestrze prób**, także przegrane, z liczbą prób łącznie (60 + 100 × warianty).
+2. **Wszystkie 100 w raporcie i w rejestrze prób**, także przegrane. Każda strategia to jedna próba
+   w rejestrze, z czterema scenariuszami (koszt bazowy i stresowy, bez opóźnienia i z opóźnieniem) w tabeli.
 3. **Korekta za liczbę prób** na okresie wyboru:
-   - *Deflated Sharpe Ratio* (Bailey, López de Prado) z liczbą prób równą wszystkim dotychczasowym wariantom
-     plus 100; kandydat musi mieć DSR ≥ 0,95;
-   - test *Reality Check* White'a (bootstrap stacjonarny, 10 000 losowań) dla najlepszej strategii względem
-     punktu odniesienia, p < 0,05; bez tego żadna strategia nie przechodzi dalej;
-   - kontrola odsetka fałszywych odkryć Benjaminiego-Hochberga na poziomie 10% dla listy kandydatów.
+   - *Deflated Sharpe Ratio* (Bailey, López de Prado) przy liczbie prób 160 (100 strategii + 60 dotychczasowych
+     wariantów); scenariusze kosztów i opóźnienia nie są osobnymi próbami; kandydat musi mieć DSR ≥ 0,95;
+   - p-wartość każdej strategii z bootstrapu stacjonarnego (10 000 losowań, ten sam zestaw losowań dla
+     wszystkich) dziennej nadwyżki zwrotu nad punktem odniesienia, koszt bazowy, bez opóźnienia;
+   - test *Reality Check* White'a na tych samych losowaniach, dla najlepszej strategii, p < 0,05; bez tego
+     żadna strategia nie przechodzi dalej;
+   - kontrola odsetka fałszywych odkryć Benjaminiego-Hochberga na poziomie 10% na tych samych p-wartościach.
 4. **Stabilność parametrów:** sąsiedzi w siatce tej samej rodziny (parametr o jeden krok w dół i w górę)
-   też muszą mieć dodatni wynik po kosztach bazowych.
+   też muszą mieć dodatni wynik po kosztach bazowych. Rodziny F11, F13 i F14 nie mają siatki, więc nie mogą
+   spełnić tego warunku: są w rankingu i w rejestrze, ale nie mogą zostać kandydatami.
 5. **Walidacja raz:** najwyżej 3 kandydatów, liczonych jeden raz na okresie 2023–2024 według kryteriów 1–6
    protokołu v1 (koszt stresowy dodatni, Sharpe ≥ 0,7, obsunięcie ≤ 25%, ≥ 60% dodatnich kwartałów,
    zysk do obsunięcia lepszy niż punkt odniesienia, sąsiedzi dodatni).
@@ -88,14 +119,17 @@ Punkt odniesienia (kup i trzymaj koszyk, waga 1/zmienność) jest raportowany, a
 
 ## 7. Zmiana protokołu
 
-Protokół v1 dopuszcza najwyżej 12 wariantów na hipotezę. Seria 3 potrzebuje **protokołu v2**: 100 strategii
-jako jedno sito, korekta z punktu 6.3 i podział czasu z punktu 3. Według protokołu zmianę zatwierdza tylko
-Karol, przed pierwszym testem serii.
+Protokół v1 dopuszcza najwyżej 12 wariantów na hipotezę i zostaje dla pojedynczych hipotez. Seria 3 potrzebuje
+**protokołu v2** (projekt: `docs/research/PROTOKOL_WALIDACJI_v2.md`) z trzema etapami: sito z korektami,
+walidacja raz według kryteriów 1–6 z v1, papier. Progi zapisane przed liczeniem; zmienia je tylko Karol
+i tylko przed testem serii.
 
 ## 8. Wykonanie techniczne
 
-- Uogólnienie silnika serii 2: strategia jako funkcja „historia → wagi docelowe” i częstotliwość rebalansu.
-  Rachunek, koszty i wielkość pozycji bez zmian (test: dla H4 i H5 wynik identyczny z serią 2).
+- Uogólnienie silnika serii 2 robi koordynator w `run_seria2.py`: parametry `decide=` (strategia jako funkcja
+  „historia → wagi docelowe”) i `rebalance=` (miesięcznie, tygodniowo, kwartalnie), widok modelu (wagi ciągłe),
+  prowizja od lota. Test: H4 i H5 identyczne jak w serii 2. Prace ruszają dopiero po akceptacji Karola.
+- Wykonawca pisze definicje 100 strategii, korekty statystyczne, raport i aktualizację rejestru.
 - Liczenie równoległe na rdzeniach SOLYG-OMEN; każda strategia × {bazowy, stresowy} × {bez opóźnienia, z opóźnieniem}.
 - Testy na danych sztucznych przed jakimkolwiek przebiegiem na danych rynkowych: każda rodzina, korekty
   statystyczne na znanych przykładach, brak zaglądania w przyszłość.
@@ -107,7 +141,8 @@ Karol, przed pierwszym testem serii.
 
 | Kto | Co |
 |---|---|
-| Koordynator | uwagi do listy, koszyka B, podziału czasu i korekt; zgodność z protokołem i rejestrem |
-| Karol | akceptacja protokołu v2 i tego projektu (lista 100, koszyk B, progi z punktu 6) |
+| Karol | punkt 0: sito w widoku modelu albo wstrzymanie serii 3 (pyta koordynator) |
+| Karol | potem akceptacja protokołu v2 i tego projektu (lista 100, koszyk B, progi z punktu 6) |
+| Koordynator | uwagi z 26.11 wprowadzone; ostatni przegląd przed przedstawieniem Karolowi |
 
 Wynik to obliczenie modelu. Nie jest rekordem RUN ani zgodą na handel.
