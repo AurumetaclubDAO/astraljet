@@ -66,7 +66,7 @@ dotychczasowa hipoteza nie zbliżyła się do tego poziomu. Karol powinien to wi
 - Wykonanie na otwarciu następnej świecy po decyzji. Warianty z opóźnieniem o jedną świecę są raportowane.
 - Koszty jak w serii 2: bazowy (połowa spreadu + 1 pb na stronę, finansowanie z danych brokera)
   i stresowy (pełny spread + 2 pb, finansowanie × 1,5 + 1 pp). Spread z pomiaru na tickach tam, gdzie jest.
-- Prowizja według tabeli brokera (rachunek RAW ECN): Forex i metale szlachetne 6 USD za lot w obie strony,
+- Prowizja według tabeli brokera: Forex i metale szlachetne 6 USD za lot w obie strony,
   czyli 3 USD za stronę **od pełnego lota** (proporcjonalnie do wolumenu); ETF-y 6 USD za stronę transakcji;
   indeksy, ropa i krypto 0. Silnik liczy prowizję od lota, nie tylko stałą kwotę za transakcję.
 - Waga w obrębie wybranych rynków: odwrotność zmienności z 60 dni, chyba że rodzina mówi inaczej.
