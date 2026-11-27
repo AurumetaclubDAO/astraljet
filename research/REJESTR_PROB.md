@@ -227,6 +227,6 @@ Poza werdyktem, na okresie oglądanym wcześniej. Liczba przebiegów: 158. Wycof
 | Data | Kto | Przebiegi | Opis | Źródło |
 |---|---|---|---|---|
 | 2026-11-26 | sesja AstralJet | 36 | Wersja 1 etapu 1 (wycofana): 12 strategii × 3 scenariusze, wykonanie na zamknięciu dnia sygnału, czyli z zaglądaniem w przyszłość. Wyniki zostały obejrzane. | commit 0f86861, research/pakiet40/reports/wynik_etap1.json |
-| 2026-11-26 | koordynator | 8 | Rachunek kontrolny na kodzie wersji 1: nr 2, 8, 17 i 21, każda w dwóch trybach wykonania (zamknięcie t i otwarcie t+1), policzony przed lekturą reguł wersji 2. | zgłoszenie koordynatora z 27.11.2026; wyniki u koordynatora |
+| 2026-11-27 | koordynator | 8 | Rachunek kontrolny na kodzie wersji 1: nr 2, 8, 17 i 21, każda w dwóch trybach wykonania (zamknięcie t i otwarcie t+1), policzony przed lekturą reguł wersji 2. | zgłoszenie koordynatora z 27.11.2026; wyniki u koordynatora |
 | 2026-11-27 | sesja AstralJet | 113 | Pierwsze przeliczenie wersji 2 przed poprawką danych (luka SP500.r 2011–2018 liczona jak jeden dzień) i przed poprawką wzorca kup i trzymaj. Te same 113 wariantów co w wyniku; werdykty i DSR od 2025 wyszły takie same. | REGULY_ETAP1.md, sekcja o poprawce danych; tego przeliczenia nie ma w Git, commit 230c641 ma wynik po poprawkach |
 | 2026-11-27 | sesja AstralJet | 1 | Przebieg próbny paper RSI(2) na zamrożonej kopii danych od 01.01.2025 (2 500 USD, loty, bez hamulca): test drogi, nie nowy wynik. | research/pakiet40/PAPIER_RSI2.md |

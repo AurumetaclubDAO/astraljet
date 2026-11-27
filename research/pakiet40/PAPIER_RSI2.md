@@ -24,14 +24,19 @@ z modelem. Nic nie idzie do brokera. O DEMO decyduje Karol osobno, po raporcie z
 - Zlecenia wyłącznie przez `PaperExecutor`: środowisko `paper-pakiet40-rsi2`, mandat PAPER
   (`max_notional` i `max_gross_exposure` = 100% bieżącego kapitału, bez krótkiej pozycji). Limit nie jest niższy
   niż wartość trzymanej pozycji, żeby zamknięcie zawsze przeszło: koszt i finansowanie schodzą z gotówki,
-  więc pozycja bywa warta odrobinę więcej niż kapitał.
+  więc pozycja bywa warta odrobinę więcej niż kapitał. Sygnał to 0 albo 1, a zlecenie powstaje tylko przy zmianie
+  celu, więc limit ponad kapitał działa wyłącznie przy zamknięciu pozycji.
   Klucz zlecenia = środowisko:dzień:rynek, więc ponowne uruchomienie nie wykona zlecenia drugi raz.
 - Koszt bazowy jak w backteście: połowa spreadu (z pomiaru na tickach) + 1 pb na stronę, prowizja 0 (indeks),
   finansowanie według swapu z warunków brokera za dni kalendarzowe od wartości pozycji na zamknięciu.
 - Hamulec obsunięcia `astraljet.lab.drawdown_brake`: próg to wymagany parametr, ustala go Karol.
   Po zadziałaniu sygnał jest ignorowany (waga 0) do zwolnienia przez Karola.
 - Dzień t jest księgowany dopiero, gdy jest zakończony (data świecy wcześniejsza niż bieżący dzień serwera).
-  Świeca bieżącego dnia jest pomijana.
+  Świeca bieżącego dnia jest pomijana. Dzień serwera skrypt liczy jako UTC+2 (stała `SERVER_OFFSET_H`).
+  Od końca marca serwer chodzi w UTC+3: przebieg o 23:45 uzna wtedy świecę z tego dnia za niezakończoną
+  i zaksięguje ją dzień później. Kierunek jest bezpieczny (świeca w trakcie nigdy nie jest brana za zakończoną,
+  cena otwarcia i tak pochodzi z pliku), rośnie tylko opóźnienie raportu. Do poprawy przed końcem marca 2027:
+  przesunięcie brane z czasu serwera zapisanego przy odczycie.
 - Świeżość danych: ostatnia zakończona świeca SP500.r nie starsza niż 4 dni. Przy nieświeżych danych nic nie jest
   księgowane, a powód trafia do raportu.
 

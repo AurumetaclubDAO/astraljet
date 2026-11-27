@@ -4,7 +4,7 @@
   {"data": "2026-11-26", "kto": "sesja AstralJet", "przebiegi": 36,
    "opis": "Wersja 1 etapu 1 (wycofana): 12 strategii × 3 scenariusze, wykonanie na zamknięciu dnia sygnału, czyli z zaglądaniem w przyszłość. Wyniki zostały obejrzane.",
    "zrodlo": "commit 0f86861, research/pakiet40/reports/wynik_etap1.json"},
-  {"data": "2026-11-26", "kto": "koordynator", "przebiegi": 8,
+  {"data": "2026-11-27", "kto": "koordynator", "przebiegi": 8,
    "opis": "Rachunek kontrolny na kodzie wersji 1: nr 2, 8, 17 i 21, każda w dwóch trybach wykonania (zamknięcie t i otwarcie t+1), policzony przed lekturą reguł wersji 2.",
    "zrodlo": "zgłoszenie koordynatora z 27.11.2026; wyniki u koordynatora"},
   {"data": "2026-11-27", "kto": "sesja AstralJet", "przebiegi": 113,
