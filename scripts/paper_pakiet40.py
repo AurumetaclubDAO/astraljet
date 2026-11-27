@@ -320,7 +320,7 @@ def write_report(path: Path, state: PaperState, rows: list[dict], notes: list[st
 
 def acceptance_block(text: str) -> str | None:
     if "Status: PROJEKT" in text:
-        return ("Reguły paper RSI(2) mają status PROJEKT (przegląd koordynatora, próg hamulca od Karola). "
+        return ("Reguły paper RSI(2) mają status PROJEKT (czekają na decyzję Karola o progu hamulca i kryteriach oceny). "
                 "Do tego czasu paper nie startuje.")
     return None
 

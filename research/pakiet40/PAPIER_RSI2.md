@@ -1,6 +1,7 @@
 # Pakiet 40, nr 2: paper RSI(2) Connorsa na SP500.r
 
-Status: PROJEKT. Czeka na przegląd koordynatora i na próg hamulca od Karola. Do tego czasu skrypt odmawia startu.
+Status: PROJEKT. Przegląd koordynatora zakończony 27.11.2026 (stan z commitów 37255cf i 074c0d4). Została decyzja
+Karola o progu hamulca i o kryteriach oceny; do tego czasu skrypt odmawia startu.
 
 Decyzja Karola z 27.11.2026 po wyniku etapu 1 (reguły v2, commit 230c641): „Najpierw papier”.
 Paper nie jest nowym testem statystycznym i nie zmienia werdyktu badania (PASS przy DSR 0,32, czyli bez
