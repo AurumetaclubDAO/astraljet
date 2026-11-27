@@ -1,0 +1,63 @@
+# Pakiet 40, nr 2: paper RSI(2) Connorsa na SP500.r
+
+Status: PROJEKT. Czeka na przegląd koordynatora i na próg hamulca od Karola. Do tego czasu skrypt odmawia startu.
+
+Decyzja Karola z 27.11.2026 po wyniku etapu 1 (reguły v2, commit 230c641): „Najpierw papier”.
+Paper nie jest nowym testem statystycznym i nie zmienia werdyktu badania (PASS przy DSR 0,32, czyli bez
+istotności). Sprawdza drogę: dane, sygnał, wielkość pozycji, bramkę wykonawcy, księgę, koszty i zgodność
+z modelem. Nic nie idzie do brokera. O DEMO decyduje Karol osobno, po raporcie z paper.
+
+## Strategia (bez zmian względem `REGULY_ETAP1.md`)
+
+- Rynek `SP500.r`, tylko pozycja długa, waga 1 albo 0.
+- Wejście, gdy zamknięcie > SMA200 i RSI(2) < 10; wyjście, gdy zamknięcie > SMA5. Kod: `strategie_etap1.rsi2_signal`,
+  ten sam, którego używa backtest.
+- Sygnał z zamknięcia świecy D1 dnia t (czas serwera), zlecenie na otwarciu następnej świecy, po cenie otwarcia
+  z pliku D1.
+
+## Rachunek paper
+
+- Kapitał wirtualny 2 500 USD. Wielkość pozycji w lotach według specyfikacji brokera, w dół do kroku lota
+  (`astraljet.lab.position_sizing`, limit sumy 1, limit jednego rynku 1, bo to strategia jednego rynku).
+  Przy obecnej cenie najmniejszy lot to około 717 USD, więc pozycja to kilka lotów i część kapitału zostaje w gotówce.
+- Zlecenia wyłącznie przez `PaperExecutor`: środowisko `paper-pakiet40-rsi2`, mandat PAPER
+  (`max_notional` i `max_gross_exposure` = 100% bieżącego kapitału, bez krótkiej pozycji). Limit nie jest niższy
+  niż wartość trzymanej pozycji, żeby zamknięcie zawsze przeszło: koszt i finansowanie schodzą z gotówki,
+  więc pozycja bywa warta odrobinę więcej niż kapitał.
+  Klucz zlecenia = środowisko:dzień:rynek, więc ponowne uruchomienie nie wykona zlecenia drugi raz.
+- Koszt bazowy jak w backteście: połowa spreadu (z pomiaru na tickach) + 1 pb na stronę, finansowanie według swapu
+  za dni kalendarzowe od wartości pozycji na zamknięciu.
+- Hamulec obsunięcia `astraljet.lab.drawdown_brake`: próg to wymagany parametr, ustala go Karol.
+  Po zadziałaniu sygnał jest ignorowany (waga 0) do zwolnienia przez Karola.
+- Dzień t jest księgowany dopiero, gdy jest zakończony (data świecy wcześniejsza niż bieżący dzień serwera).
+  Świeca bieżącego dnia jest pomijana.
+- Świeżość danych: ostatnia zakończona świeca SP500.r nie starsza niż 4 dni. Przy nieświeżych danych nic nie jest
+  księgowane, a powód trafia do raportu.
+
+## Codzienny przebieg
+
+Wrapper `scripts/paper_seria2_dzienny.py` (zadanie `AstraJet-Paper-Seria2`, pon–pt 23:45) dostaje dwa kroki
+po krokach serii 2: odczyt D1 `SP500.r` z terminala danych do `research/daily-data/data/paper_pakiet40`
+i krok `scripts/paper_pakiet40.py`. Samo zadanie Harmonogramu się nie zmienia. Błąd serii 2 nie blokuje kroków RSI(2)
+i odwrotnie. Kroki RSI(2) działają dopiero po ręcznym starcie paper (istnieje plik stanu); próg hamulca wrapper
+bierze z tego pliku. Stan i raport poza Git: `.runtime/paper-pakiet40/`.
+
+Start (raz, ręcznie, po akceptacji reguł i decyzji o progu): odczyt D1 `SP500.r` do katalogu danych paper, potem
+`scripts/paper_pakiet40.py --prog-hamulca <próg> --prog-decyzja "Karol, <data>" --start <dzień>`.
+
+## Porównanie z modelem
+
+Co miesiąc: zwrot paper obok zwrotu modelu `backtest_d1.simulate` na tych samych plikach, od dnia startu paper
+(koszt bazowy, wagi bez lota). Różnica wynika z zaokrąglenia do lota i z gotówki poza pozycją.
+Test sprawdza, że przy dużym kapitale (bez wpływu lota) paper i model dają ten sam wynik.
+
+Przebieg próbny (27.11.2026, katalog tymczasowy, zamrożona kopia danych, start 01.01.2025, bez hamulca) sprawdził
+tylko drogę na okresie już obejrzanym w badaniu: 488 dni, 44 zlecenia po 0,3–0,4 lota, zero odmów bramki,
+paper +11,0% obok modelu +14,3% (pozycja to około 85% kapitału przez zaokrąglenie do lota). To nie jest nowy wynik.
+
+## Czas trwania i ocena (propozycja do decyzji Karola)
+
+- Co najmniej 3 miesiące i co najmniej 3 zamknięte pozycje (w danych od 2018 było to około 8–12 wejść rocznie).
+- Ocena drogi: zero rozbieżności między księgą a pozycją wykonawcy, zero pominiętych dni bez zapisanego powodu,
+  zlecenia na otwarciu następnej świecy po każdej zmianie sygnału, zwrot paper zgodny z modelem po uwzględnieniu lota.
+- Wynik idzie do Karola. DEMO tylko po jego decyzji dla tej strategii; komponent wysyłający zlecenia uruchamia Karol.

@@ -19,16 +19,21 @@ def _ok(*values):
 # ---------- jednorynkowe ----------
 
 def rsi2_connors(m, how="open", rsi_max=10, trend=200, exit_sma=5):
-    s_t, s_x, r = bt.sma(m.c, trend), bt.sma(m.c, exit_sma), bt.rsi(m.c, 2)
-    sig, pos = [0.0] * len(m.c), 0.0
-    for t in range(len(m.c)):
+    return bt.schedule(rsi2_signal(m.c, rsi_max, trend, exit_sma), how)
+
+
+def rsi2_signal(closes, rsi_max=10, trend=200, exit_sma=5):
+    """Pozycja po zamknięciu t (1 albo 0), liczona z zamknięć do t włącznie. Używa jej też paper."""
+    s_t, s_x, r = bt.sma(closes, trend), bt.sma(closes, exit_sma), bt.rsi(closes, 2)
+    sig, pos = [0.0] * len(closes), 0.0
+    for t in range(len(closes)):
         if _ok(s_t[t], s_x[t], r[t]):
-            if pos == 0 and m.c[t] > s_t[t] and r[t] < rsi_max:
+            if pos == 0 and closes[t] > s_t[t] and r[t] < rsi_max:
                 pos = 1.0
-            elif pos and m.c[t] > s_x[t]:
+            elif pos and closes[t] > s_x[t]:
                 pos = 0.0
         sig[t] = pos
-    return bt.schedule(sig, how)
+    return sig
 
 
 def ibs_band(m, how="open", mult=2.5, ibs_max=0.3):
