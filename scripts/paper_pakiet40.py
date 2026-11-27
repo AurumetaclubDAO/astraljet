@@ -272,7 +272,10 @@ def compare(state: PaperState, bars: bt.Bars) -> list[dict]:
         return []
     paper = monthly(state.rows, state.capital0)
     model = monthly(model_rows(bars, state.start, state.last_day), 1.0)
-    return [{"month": m, "paper": paper[m], "model": model.get(m), "diff_pp": (paper[m] - model.get(m, 0.0)) * 100}
+    # iloraz pokazuje, czy różnica zostaje w skali ekspozycji (lot w dół: około 85% modelu); przy zwrocie modelu
+    # bliskim zera iloraz nic nie mówi, więc go nie ma
+    return [{"month": m, "paper": paper[m], "model": model.get(m), "diff_pp": (paper[m] - model.get(m, 0.0)) * 100,
+             "ratio": paper[m] / model[m] if abs(model.get(m) or 0.0) >= 0.001 else None}
             for m in sorted(paper)]
 
 
@@ -303,10 +306,12 @@ def write_report(path: Path, state: PaperState, rows: list[dict], notes: list[st
     if state.refusals:
         L += ["", "Odmowy (ostatnie 10):", *[f"- {r['day']}: {r['reason']}" for r in state.refusals[-10:]]]
     if rows:
-        L += ["", "Paper obok modelu badania (wagi bez lota); różnica wynika głównie z lota i gotówki poza pozycją.", "",
-              "| Miesiąc | Paper | Model | Różnica [pp] |", "|---|---:|---:|---:|"]
+        L += ["", "Paper obok modelu badania (wagi bez lota). Lot zaokrąglany w dół daje paperowi około 85% ekspozycji "
+              "modelu, więc iloraz paper/model powinien zostawać w tej okolicy; inny iloraz jest do wyjaśnienia.", "",
+              "| Miesiąc | Paper | Model | Różnica [pp] | Paper/model |", "|---|---:|---:|---:|---:|"]
         L += [f"| {r['month']} | {r['paper'] * 100:.2f}% | "
-              + ("—" if r["model"] is None else f"{r['model'] * 100:.2f}%") + f" | {r['diff_pp']:+.2f} |" for r in rows]
+              + ("—" if r["model"] is None else f"{r['model'] * 100:.2f}%") + f" | {r['diff_pp']:+.2f} | "
+              + ("—" if r.get("ratio") is None else f"{r['ratio']:.2f}") + " |" for r in rows]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(L) + "\n", encoding="utf-8")
 

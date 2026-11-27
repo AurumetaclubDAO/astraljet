@@ -58,7 +58,8 @@ Start (raz, ręcznie, po akceptacji reguł i decyzji o progu): odczyt D1 `SP500.
 ## Porównanie z modelem
 
 Co miesiąc: zwrot paper obok zwrotu modelu `backtest_d1.simulate` na tych samych plikach, od dnia startu paper
-(koszt bazowy, wagi bez lota). Różnica wynika z zaokrąglenia do lota i z gotówki poza pozycją.
+(koszt bazowy, wagi bez lota). Różnica wynika z zaokrąglenia do lota i z gotówki poza pozycją: paper ma około 85%
+ekspozycji modelu. Raport podaje iloraz paper/model, żeby było widać, czy różnica zostaje w tej skali.
 Test sprawdza, że przy dużym kapitale (bez wpływu lota) paper i model dają ten sam wynik.
 
 Przebieg próbny (27.11.2026, katalog tymczasowy, zamrożona kopia danych, start 01.01.2025, bez hamulca) sprawdził

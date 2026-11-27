@@ -125,6 +125,19 @@ class DailyRuns(Case):
         self.assertEqual(out["state"].trades, state.trades)
         self.assertFalse(any("ROZBIEŻNOŚĆ" in r["reason"] or "różni się" in r["reason"] for r in state.refusals))
 
+    def test_monthly_report_shows_paper_to_model_ratio(self) -> None:
+        bars = synthetic()
+        out = self.step(cut(bars, 701), today=bars.dates[700], start=bars.dates[300])
+        rows = out["comparison"]
+        self.assertTrue(all(set(r) >= {"month", "paper", "model", "diff_pp", "ratio"} for r in rows))
+        with_ratio = [r for r in rows if r["ratio"] is not None]
+        self.assertTrue(with_ratio)
+        for r in with_ratio:
+            self.assertAlmostEqual(r["ratio"], r["paper"] / r["model"])
+        self.assertTrue(all(r["ratio"] is None for r in rows if abs(r["model"] or 0.0) < 0.001))
+        text = (self.dir / "out" / "RAPORT_PAPER_RSI2.md").read_text(encoding="utf-8")
+        self.assertIn("| Miesiąc | Paper | Model | Różnica [pp] | Paper/model |", text)
+
     def test_current_server_day_is_not_booked(self) -> None:
         bars = synthetic()
         out = self.step(bars, today=bars.dates[500], start=bars.dates[300])
