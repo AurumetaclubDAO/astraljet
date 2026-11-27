@@ -1,8 +1,8 @@
-"""Strategie etapu 1 pakietu 40 (reguły: REGULY_ETAP1.md). Każda funkcja: rynki -> lista „rękawów”.
+"""Strategie etapu 1 pakietu 40 (reguły: REGULY_ETAP1.md, wersja 2). Każda funkcja zwraca wagi (noc, sesja).
 
-Rękaw = (rynki na wspólnym kalendarzu, wagi (noc, sesja) dla każdego rynku). Strategia z kilkoma rękawami
-dzieli kapitał po równo (dzienny rebalans rękawów). Wszystko liczone z danych do zamknięcia t
-(sygnał) i przesuwane przez `schedule`, więc pozycja w dniu t nie zna przyszłości.
+Sygnał liczony z danych do zamknięcia t; `how` mówi, kiedy wykonać: "open" = otwarcie t+1 (bazowo),
+"close" = zamknięcie t (tylko informacyjnie, optymistycznie). Parametry główne są domyślne; sąsiedzi ±20%
+są w NEIGHBOURS.
 """
 from __future__ import annotations
 
@@ -11,8 +11,6 @@ from datetime import date
 
 import backtest_d1 as bt
 
-nan = math.nan
-
 
 def _ok(*values):
     return not any(isinstance(v, float) and math.isnan(v) for v in values)
@@ -20,54 +18,50 @@ def _ok(*values):
 
 # ---------- jednorynkowe ----------
 
-def rsi2_connors(m):
-    s2, s5, r = bt.sma(m.c, 200), bt.sma(m.c, 5), bt.rsi(m.c, 2)
+def rsi2_connors(m, how="open", rsi_max=10, trend=200, exit_sma=5):
+    s_t, s_x, r = bt.sma(m.c, trend), bt.sma(m.c, exit_sma), bt.rsi(m.c, 2)
     sig, pos = [0.0] * len(m.c), 0.0
     for t in range(len(m.c)):
-        if _ok(s2[t], s5[t], r[t]):
-            if pos == 0 and m.c[t] > s2[t] and r[t] < 10:
+        if _ok(s_t[t], s_x[t], r[t]):
+            if pos == 0 and m.c[t] > s_t[t] and r[t] < rsi_max:
                 pos = 1.0
-            elif pos and m.c[t] > s5[t]:
+            elif pos and m.c[t] > s_x[t]:
                 pos = 0.0
         sig[t] = pos
-    return bt.schedule(sig, "close")
+    return bt.schedule(sig, how)
 
 
-def ibs_band(m):
+def ibs_band(m, how="open", mult=2.5, ibs_max=0.3):
     rng = bt.sma([h - l for h, l in zip(m.h, m.l)], 25)
     sig, pos = [0.0] * len(m.c), 0.0
     for t in range(len(m.c)):
         if t >= 10 and _ok(rng[t]):
-            band = max(m.h[t - 9:t + 1]) - 2.5 * rng[t]
+            band = max(m.h[t - 9:t + 1]) - mult * rng[t]
             ibs = (m.c[t] - m.l[t]) / (m.h[t] - m.l[t]) if m.h[t] > m.l[t] else 0.5
-            if pos == 0 and m.c[t] < band and ibs < 0.3:
+            if pos == 0 and m.c[t] < band and ibs < ibs_max:
                 pos = 1.0
             elif pos and m.c[t] > m.h[t - 1]:
                 pos = 0.0
         sig[t] = pos
-    return bt.schedule(sig, "close")
+    return bt.schedule(sig, how)
 
 
-def overnight(m):
-    return bt.schedule([1.0] * len(m.c), "overnight")
-
-
-def sma200_timing(m, n=200):
+def sma_timing(m, how="open", n=200):
     s = bt.sma(m.c, n)
-    return bt.schedule([1.0 if _ok(s[t]) and m.c[t] > s[t] else 0.0 for t in range(len(m.c))], "open")
+    return bt.schedule([1.0 if _ok(s[t]) and m.c[t] > s[t] else 0.0 for t in range(len(m.c))], how)
 
 
-def bollinger_sma200(m):
-    mid, sd, s200 = bt.sma(m.c, 20), bt.rolling_std(m.c, 20), bt.sma(m.c, 200)
+def bollinger_sma200(m, how="open", period=20, width=2.0):
+    mid, sd, s200 = bt.sma(m.c, period), bt.rolling_std(m.c, period), bt.sma(m.c, 200)
     sig, pos = [0.0] * len(m.c), 0.0
     for t in range(len(m.c)):
         if _ok(mid[t], sd[t], s200[t]):
-            if pos == 0 and m.c[t] < mid[t] - 2 * sd[t] and m.c[t] > s200[t]:
+            if pos == 0 and m.c[t] < mid[t] - width * sd[t] and m.c[t] > s200[t]:
                 pos = 1.0
             elif pos and m.c[t] > mid[t]:
                 pos = 0.0
         sig[t] = pos
-    return bt.schedule(sig, "close")
+    return bt.schedule(sig, how)
 
 
 def _busdays_left_in_month(d: date) -> int:
@@ -80,49 +74,44 @@ def _busdays_left_in_month(d: date) -> int:
         left += x.weekday() < 5
 
 
-def turn_of_month(m):
-    sig, seen_in_month, month = [0.0] * len(m.c), 0, None
+def turn_of_month(m, how="open", before_end=4, after_start=3):
+    sig, seen, month = [0.0] * len(m.c), 0, None
     for t, ds in enumerate(m.dates):
         d = date.fromisoformat(ds)
         if d.month != month:
-            month, seen_in_month = d.month, 0
-        seen_in_month += 1
-        left = _busdays_left_in_month(d)
-        # długa od zamknięcia 4. sesji przed końcem (zostały 3 sesje) do zamknięcia 3. sesji nowego miesiąca
-        sig[t] = 1.0 if left <= 3 or seen_in_month <= 2 else 0.0
-    return bt.schedule(sig, "close")
+            month, seen = d.month, 0
+        seen += 1
+        # pozycja po zamknięciu t: od before_end-tej sesji przed końcem do after_start-tej sesji nowego miesiąca
+        sig[t] = 1.0 if _busdays_left_in_month(d) <= before_end - 1 or seen <= after_start - 1 else 0.0
+    return bt.schedule(sig, how)
 
 
-def golden_cross(m):
-    a, b = bt.sma(m.c, 50), bt.sma(m.c, 200)
-    return bt.schedule([1.0 if _ok(a[t], b[t]) and a[t] > b[t] else 0.0 for t in range(len(m.c))], "open")
+def golden_cross(m, how="open", fast=50, slow=200):
+    a, b = bt.sma(m.c, fast), bt.sma(m.c, slow)
+    return bt.schedule([1.0 if _ok(a[t], b[t]) and a[t] > b[t] else 0.0 for t in range(len(m.c))], how)
 
 
-def ema_cross(m, both_sides=False):
-    a, b = bt.ema(m.c, 9), bt.ema(m.c, 21)
-    out = []
-    for t in range(len(m.c)):
-        out.append(1.0 if a[t] > b[t] else (-1.0 if both_sides else 0.0))
-    out[:21] = [0.0] * min(21, len(out))
-    return bt.schedule(out, "open")
+def ema_cross(m, how="open", fast=9, slow=21, both_sides=None):
+    both = (m.name == "EURUSD+") if both_sides is None else both_sides
+    a, b = bt.ema(m.c, fast), bt.ema(m.c, slow)
+    sig = [(1.0 if a[t] > b[t] else (-1.0 if both else 0.0)) if t >= slow else 0.0 for t in range(len(m.c))]
+    return bt.schedule(sig, how)
 
 
-def supertrend_dema(m):
-    up = bt.supertrend_up(m.h, m.l, m.c, 10, 3.0)
+def supertrend_dema(m, how="open", atr_n=10, mult=3.0):
+    up = bt.supertrend_up(m.h, m.l, m.c, atr_n, mult)
     e1 = bt.ema(m.c, 200)
     e2 = bt.ema(e1, 200)
     dema = [2 * x - y for x, y in zip(e1, e2)]
-    sig = [1.0 if t >= 400 and up[t] and m.c[t] > dema[t] else 0.0 for t in range(len(m.c))]
-    return bt.schedule(sig, "open")
+    return bt.schedule([1.0 if t >= 400 and up[t] and m.c[t] > dema[t] else 0.0 for t in range(len(m.c))], how)
 
 
 # ---------- wielorynkowe (wspólny kalendarz) ----------
 
-def risk_parity(ms):
-    vols = [bt.vol(m.c, 60) for m in ms]
+def risk_parity(ms, how="open", window=60):
+    vols = [bt.vol(m.c, window) for m in ms]
     n = len(ms[0].c)
-    sigs = [[0.0] * n for _ in ms]
-    current = [0.0] * len(ms)
+    sigs, current = [[0.0] * n for _ in ms], [0.0] * len(ms)
     for t in range(n):
         month_end = t + 1 < n and ms[0].dates[t + 1][:7] != ms[0].dates[t][:7]
         if month_end and all(_ok(v[t]) and v[t] > 0 for v in vols):
@@ -130,12 +119,12 @@ def risk_parity(ms):
             current = [x / sum(inv) for x in inv]
         for k in range(len(ms)):
             sigs[k][t] = current[k]
-    return [bt.schedule(s, "open") for s in sigs]
+    return [bt.schedule(s, how) for s in sigs]
 
 
-def pairs_zscore(ms, n=60, entry=2.0, exit_=0.5):
+def pairs_zscore(ms, how="open", window=60, entry=2.0, exit_=0.5):
     x, y = (list(map(math.log, m.c)) for m in ms)  # x = XAU, y = XAG
-    T = len(x)
+    T, n = len(x), window
     wx, wy, state = [0.0] * T, [0.0] * T, 0
     for t in range(T):
         if t >= n:
@@ -144,7 +133,8 @@ def pairs_zscore(ms, n=60, entry=2.0, exit_=0.5):
             vx = sum((a - mx) ** 2 for a in xs)
             beta = sum((a - mx) * (b - my) for a, b in zip(xs, ys)) / vx if vx > 0 else 0.0
             spread = [b - beta * a for a, b in zip(xs, ys)]
-            mean, sd = sum(spread) / n, math.sqrt(sum((s - sum(spread) / n) ** 2 for s in spread) / n)
+            mean = sum(spread) / n
+            sd = math.sqrt(sum((s - mean) ** 2 for s in spread) / n)
             z = (spread[-1] - mean) / sd if sd > 0 else 0.0
             if state == 0 and z > entry:
                 state = -1     # srebro drogie: krótkie srebro, długie złoto
@@ -153,59 +143,58 @@ def pairs_zscore(ms, n=60, entry=2.0, exit_=0.5):
             elif state and abs(z) < exit_:
                 state = 0
         wy[t], wx[t] = 0.5 * state, -0.5 * state
-    return [bt.schedule(wx, "open"), bt.schedule(wy, "open")]
+    return [bt.schedule(wx, how), bt.schedule(wy, how)]
 
 
-def turtle(ms, entry=20, exit_=10):
+def turtle(ms, how="open", entry=20, exit_=10):
+    """Wielkość 1/zmienność (z 60 dni) ustalana przy wejściu i stała do wyjścia; suma |wag| ≤ 1."""
     vols = [bt.vol(m.c, 60) for m in ms]
     n = len(ms[0].c)
-    states = [[0.0] * n for _ in ms]
-    for k, m in enumerate(ms):
-        st = 0
-        for t in range(n):
-            if t >= entry:
+    sigs = [[0.0] * n for _ in ms]
+    state, size = [0] * len(ms), [0.0] * len(ms)
+    for t in range(n):
+        ready = all(_ok(v[t]) and v[t] > 0 for v in vols)
+        inv = [1 / v[t] for v in vols] if ready else None
+        for k, m in enumerate(ms):
+            if t >= entry and ready:
                 hi, lo = max(m.h[t - entry:t]), min(m.l[t - entry:t])
                 hx, lx = max(m.h[t - exit_:t]), min(m.l[t - exit_:t])
-                if st == 0 and m.c[t] > hi:
-                    st = 1
-                elif st == 0 and m.c[t] < lo:
-                    st = -1
-                elif st == 1 and m.c[t] < lx:
-                    st = 0
-                elif st == -1 and m.c[t] > hx:
-                    st = 0
-            states[k][t] = st
-    sigs = [[0.0] * n for _ in ms]
-    for t in range(n):
-        if all(not math.isnan(v[t]) and v[t] > 0 for v in vols):
-            inv = [1 / v[t] for v in vols]
-            for k in range(len(ms)):
-                sigs[k][t] = states[k][t] * inv[k] / sum(inv)
-    return [bt.schedule(s, "open") for s in sigs]
+                if state[k] == 0 and (m.c[t] > hi or m.c[t] < lo):
+                    state[k] = 1 if m.c[t] > hi else -1
+                    size[k] = inv[k] / sum(inv)
+                elif (state[k] == 1 and m.c[t] < lx) or (state[k] == -1 and m.c[t] > hx):
+                    state[k], size[k] = 0, 0.0
+            sigs[k][t] = state[k] * size[k]
+    return [bt.schedule(s, how) for s in sigs]
 
 
-# ---------- spis strategii ----------
+# ---------- spis ----------
 
-SINGLE = "single"
-STRATEGIES = [
-    # (nr, nazwa, rynki, funkcja, rodzaj: single = rękaw na rynek po równo; multi = jeden rękaw na wspólnym kalendarzu)
-    (2, "RSI(2) Connorsa", ["SP500.r"], rsi2_connors, SINGLE),
-    (8, "IBS + dolne pasmo", ["SP500.r"], ibs_band, SINGLE),
-    (14, "Overnight drift", ["SP500.r"], overnight, SINGLE),
-    (15, "Timing SMA200", ["SP500.r"], sma200_timing, SINGLE),
-    (17, "Bollinger + SMA200", ["SP500.r"], bollinger_sma200, SINGLE),
-    (21, "Przełom miesiąca", ["SP500.r"], turn_of_month, SINGLE),
-    (24, "Risk parity (bez obligacji)", ["SP500.r", "XAUUSD+", "USOUSD", "EURUSD+"], risk_parity, "multi"),
-    (31, "Golden cross 50/200", ["SP500.r", "BTCUSD"], golden_cross, SINGLE),
-    (32, "Pary XAU/XAG (z-score)", ["XAUUSD+", "XAGUSD"], pairs_zscore, "multi"),
-    (35, "Przecięcie EMA 9/21", ["SP500.r", "BTCUSD", "EURUSD+"], None, SINGLE),
-    (36, "Supertrend + DEMA200", ["SP500.r", "BTCUSD"], supertrend_dema, SINGLE),
-    (38, "Turtle / Donchian 20/10", ["SP500.r", "XAUUSD+", "XAGUSD", "USOUSD", "EURUSD+", "GBPUSD+", "AUDUSD+",
-                                     "BTCUSD"], turtle, "multi"),
-]
+def grid(**axes):
+    """Siatka parametrów bez punktu głównego (pierwsza wartość osi to wartość główna)."""
+    keys = list(axes)
+    combos = [{}]
+    for key in keys:
+        combos = [dict(c, **{key: v}) for c in combos for v in axes[key]]
+    main = {k: axes[k][0] for k in keys}
+    return [c for c in combos if c != main]
 
 
-def sleeve_weights(nr, fn, market):
-    if nr == 35:
-        return ema_cross(market, both_sides=market.name == "EURUSD+")
-    return fn(market)
+SINGLE, MULTI = "single", "multi"
+# nr: (nazwa, rynki, funkcja, rodzaj, sąsiedzi)
+STRATEGIES = {
+    2: ("RSI(2) Connorsa", ["SP500.r"], rsi2_connors, SINGLE, grid(rsi_max=[10, 8, 12], trend=[200, 160, 240])),
+    8: ("IBS + dolne pasmo", ["SP500.r"], ibs_band, SINGLE, grid(mult=[2.5, 2.0, 3.0], ibs_max=[0.3, 0.24, 0.36])),
+    15: ("Timing SMA200", ["SP500.r"], sma_timing, SINGLE, grid(n=[200, 160, 240])),
+    17: ("Bollinger + SMA200", ["SP500.r"], bollinger_sma200, SINGLE, grid(period=[20, 16, 24], width=[2.0, 1.6, 2.4])),
+    21: ("Przełom miesiąca", ["SP500.r"], turn_of_month, SINGLE, grid(before_end=[4, 3, 5], after_start=[3, 2, 4])),
+    24: ("Risk parity bez obligacji", ["SP500.r", "XAUUSD+", "USOUSD", "EURUSD+"], risk_parity, MULTI,
+         grid(window=[60, 48, 72])),
+    31: ("Golden cross 50/200", ["SP500.r", "BTCUSD"], golden_cross, SINGLE, grid(fast=[50, 40, 60], slow=[200, 160, 240])),
+    32: ("Pary XAU/XAG (z-score)", ["XAUUSD+", "XAGUSD"], pairs_zscore, MULTI, grid(window=[60, 48, 72], entry=[2.0, 1.6, 2.4])),
+    35: ("Przecięcie EMA 9/21", ["SP500.r", "BTCUSD", "EURUSD+"], ema_cross, SINGLE, grid(fast=[9, 7, 11], slow=[21, 17, 25])),
+    36: ("Supertrend + DEMA200", ["SP500.r", "BTCUSD"], supertrend_dema, SINGLE, grid(atr_n=[10, 8, 12], mult=[3.0, 2.4, 3.6])),
+    38: ("Turtle / Donchian 20/10", ["SP500.r", "XAUUSD+", "XAGUSD", "USOUSD", "EURUSD+", "GBPUSD+", "AUDUSD+", "BTCUSD"],
+         turtle, MULTI, grid(entry=[20, 16, 24], exit_=[10, 8, 12])),
+}
+CLOSE_INFO = {2, 8, 17, 21}  # strategie, które w źródłach wchodzą na zamknięciu: pokazujemy to informacyjnie

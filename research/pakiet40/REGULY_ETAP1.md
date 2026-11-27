@@ -58,6 +58,15 @@ bazowy. Kryterium 6: wszyscy sąsiedzi z tabeli mają dodatni zwrot netto (koszt
 Obok werdyktu: Deflated Sharpe Ratio przy liczbie prób 60 + 11 = 71 (rozrzut Sharpe'a z prób tego etapu).
 Najwyżej papier; o DEMO decyduje Karol dla konkretnej strategii.
 
+## Poprawka danych po pierwszym przeliczeniu wersji 2 (27.11.2026)
+
+SP500.r ma w kopii lukę od 30.04.2011 do 15.03.2018. Pierwsze przeliczenie wersji 2 traktowało ją jak jeden
+dzień: skok ceny o 102% i finansowanie za 2513 dni naraz, co w scenariuszu stresowym dało ujemny kapitał.
+Każdy rynek liczymy więc od ostatniej przerwy w świecach dłuższej niż 10 dni (`MAX_GAP_DAYS` z `run_seria2`).
+Druga poprawka dotyczy wzorca „kup i trzymaj” (kryterium 4): wchodzi teraz na początku każdego okresu.
+Wcześniej wchodził w 2018, płacił finansowanie z gotówki i od 2025 miał wagę około 1,6, co zawyżało jego
+obsunięcie i ułatwiało kryterium 4. Strategie, parametry i progi kryteriów są bez zmian.
+
 ## Poza etapem 1
 
 - Etap 2 (świece H1/M5/M1 z terminala danych): 5 ORB, 14 overnight drift, 19 VWAP fade, 33 grid bot,

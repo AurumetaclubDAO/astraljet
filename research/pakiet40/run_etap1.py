@@ -1,10 +1,11 @@
-"""Etap 1 pakietu 40: backtest 12 strategii D1 + porównanie DCA BTC. Wynik: research/pakiet40/reports/.
+"""Etap 1 pakietu 40 (reguły v2): backtest 11 strategii D1 + porównanie DCA BTC. Wynik: research/pakiet40/reports/.
 
-Uruchomienie (główne .venv): .venv\\Scripts\\python.exe research\\pakiet40\\run_etap1.py
+Uruchomienie (główne .venv): .venv\\Scripts\\python.exe -X utf8 research\\pakiet40\\run_etap1.py
 """
 from __future__ import annotations
 
 import json
+import statistics
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -16,9 +17,11 @@ import strategie_etap1 as st  # noqa: E402
 
 REPORTS = Path(__file__).resolve().parent / "reports"
 CAPITAL = 2500.0
+PRIOR_TRIALS = 60
 
 
 def combine(runs: list[bt.Run]) -> tuple[list[str], list[float], float]:
+    """Rękawy po równo, codziennie (każdy rękaw ma swój kalendarz; brak świecy = 0 tego dnia)."""
     dates = sorted({d for r in runs for d in r.dates})
     maps = [dict(zip(r.dates, r.returns)) for r in runs]
     expo = [dict(zip(r.dates, r.exposure)) for r in runs]
@@ -28,136 +31,194 @@ def combine(runs: list[bt.Run]) -> tuple[list[str], list[float], float]:
     return dates, rets, avg_expo
 
 
-def sleeves(nr, fn, kind, markets):
-    """Lista (rynki, wagi) i ten sam kształt dla kup i trzymaj."""
-    if kind == "multi":
-        ms = bt.align(markets)
-        w = fn(ms)
-        hold = [bt.schedule([1.0 / len(ms)] * len(ms[0].c), "close") for _ in ms]
-        return [(ms, w)], [(ms, hold)]
-    out, hold = [], []
-    for m in markets:
-        out.append(([m], [st.sleeve_weights(nr, fn, m)]))
-        hold.append(([m], [bt.schedule([1.0] * len(m.c), "close")]))
-    return out, hold
-
-
-def evaluate(nr, name, symbols, fn, kind, cache):
+def build(nr, how, params, cache):
+    name, symbols, fn, kind, _ = st.STRATEGIES[nr]
     markets = [cache[s] for s in symbols]
-    strat, hold = sleeves(nr, fn, kind, markets)
-    result = {"nr": nr, "name": name, "markets": symbols, "kind": kind}
+    if kind == st.MULTI:
+        ms = bt.align(markets)
+        return [(ms, fn(ms, how=how, **params))]
+    return [([m], [fn(m, how=how, **params)]) for m in markets]
+
+
+def run_sleeves(sleeves, scenario="base", delay=False):
+    runs = [bt.simulate(ms, [bt.delayed(x) for x in w] if delay else w, scenario) for ms, w in sleeves]
+    return combine(runs) + (runs,)
+
+
+def hold_sleeves(nr, cache):
+    name, symbols, fn, kind, _ = st.STRATEGIES[nr]
+    markets = [cache[s] for s in symbols]
+    if kind == st.MULTI:
+        ms = bt.align(markets)
+        return [(ms, [bt.schedule([1.0 / len(ms)] * len(ms[0].c), "close") for _ in ms])]
+    return [([m], [bt.schedule([1.0] * len(m.c), "close")]) for m in markets]
+
+
+def _from(m, start):
+    k = next((i for i, d in enumerate(m.dates) if d >= start), len(m.dates))
+    return bt.Bars(m.name, m.dates[k:], m.o[k:], m.h[k:], m.l[k:], m.c[k:], m.costs, m.commission, m.min_lot_value)
+
+
+def hold_periods(nr, cache):
+    """Kup i trzymaj z wejściem na początku każdego okresu (bez długu na finansowanie z wcześniejszych lat)."""
+    symbols = st.STRATEGIES[nr][1]
+    out = {}
+    for p, a, b in bt.PERIODS + (("całość", "0000", "9999"),):
+        d, r, _, _ = run_sleeves(hold_sleeves(nr, {s: _from(cache[s], a) for s in symbols}))
+        out[p] = bt.stats(d, r, a, b)
+    return out
+
+
+def periods(dates, rets):
+    return {p: bt.stats(dates, rets, a, b) for p, a, b in bt.PERIODS} | {"całość": bt.stats(dates, rets)}
+
+
+def evaluate(nr, cache):
+    name, symbols, fn, kind, neighbours = st.STRATEGIES[nr]
+    main = build(nr, "open", {}, cache)
+    out = {"nr": nr, "name": name, "markets": symbols, "kind": kind}
     series = {}
     for label, scenario, delay in (("bazowy", "base", False), ("stresowy", "stress", False),
-                                   ("bazowy_opoznienie", "base", True)):
-        runs = [bt.simulate(ms, [bt.delayed(x) for x in w] if delay else w, scenario) for ms, w in strat]
-        dates, rets, expo = combine(runs)
+                                   ("opoznienie_t2", "base", True)):
+        dates, rets, expo, runs = run_sleeves(main, scenario, delay)
         series[label] = (dates, rets)
-        result[label] = {"periods": {p: bt.stats(dates, rets, a, b) for p, a, b in bt.PERIODS},
-                         "all": bt.stats(dates, rets), "exposure": expo,
-                         "changes": sum(r.changes for r in runs),
-                         "costs": {k: sum(r.costs[k] for r in runs) / len(runs) for k in runs[0].costs}}
-    hruns = [bt.simulate(ms, w, "base") for ms, w in hold]
-    hd, hr, _ = combine(hruns)
-    result["kup_i_trzymaj"] = {"periods": {p: bt.stats(hd, hr, a, b) for p, a, b in bt.PERIODS}, "all": bt.stats(hd, hr)}
+        out[label] = {"periods": periods(dates, rets), "exposure": expo, "changes": sum(r.changes for r in runs),
+                      "costs": {k: sum(r.costs[k] for r in runs) / len(runs) for k in runs[0].costs}}
+    if nr in st.CLOSE_INFO:
+        d, r, _, _ = run_sleeves(build(nr, "close", {}, cache))
+        out["zamkniecie_informacyjnie"] = {"periods": periods(d, r)}
+    out["kup_i_trzymaj"] = {"periods": hold_periods(nr, cache)}
+    out["sasiedzi"] = []
+    for params in neighbours:
+        d, r, _, _ = run_sleeves(build(nr, "open", params, cache))
+        out["sasiedzi"].append({"params": params, "od 2025": bt.stats(d, r, bt.OOS_START)})
     oos = bt.OOS_START
-    result["verdict"], result["failed"] = bt.verdict(bt.stats(*series["bazowy"], oos), bt.stats(*series["stresowy"], oos),
-                                                     bt.stats(hd, hr, oos))
-    # Budżet rynku przy 2 500 USD: największa waga, jaką strategia mu nadaje (z udziałem rękawu).
-    share = 1 / len(strat)
+    out["verdict"], out["failed"] = bt.verdict(bt.stats(*series["bazowy"], oos), bt.stats(*series["stresowy"], oos),
+                                               out["kup_i_trzymaj"]["periods"]["od 2025"],
+                                               [n["od 2025"] for n in out["sasiedzi"]])
+    out["_oos_returns"] = [r for d, r in zip(*series["bazowy"]) if d >= oos]
+    share = 1 / len(main)
     budget = {}
-    for ms, w in strat:
+    for ms, w in main:
         for m, (on, day) in zip(ms, w):
             peak = max(max(map(abs, on)), max(map(abs, day)))
             budget[m.name] = max(budget.get(m.name, 0.0), CAPITAL * share * peak)
-    result["wykonalnosc_2500"] = {m.name: {"najmniejszy_lot_usd": round(m.min_lot_value, 2),
-                                           "budzet_usd": round(budget.get(m.name, 0.0), 2)} for m in markets}
-    return result
+    out["wykonalnosc_2500"] = {m.name: {"najmniejszy_lot_usd": round(m.min_lot_value, 2),
+                                        "budzet_usd": round(budget.get(m.name, 0.0), 2)}
+                               for m in (cache[s] for s in symbols)}
+    return out
+
+
+def add_dsr(results):
+    def daily_sr(rs):
+        sd = statistics.pstdev(rs)
+        return statistics.fmean(rs) / sd if sd > 0 else 0.0
+    trial = [daily_sr(r["_oos_returns"]) for r in results]
+    n = PRIOR_TRIALS + len(results)
+    for r in results:
+        r["dsr"] = bt.deflated_sharpe(r["_oos_returns"], trial, n)
+        r["dsr_trials"] = n
+        del r["_oos_returns"]
 
 
 def dca_btc(btc: bt.Bars, weekly=100.0) -> dict:
-    dates, closes = btc.dates, btc.c
-    units, invested, values, peak, dd = 0.0, 0.0, [], 0.0, 0.0
-    last_week = None
-    for d, c in zip(dates, closes):
+    units, invested, last_week = 0.0, 0.0, None
+    for d, c in zip(btc.dates, btc.c):
         wk = date.fromisoformat(d).isocalendar()[:2]
         if wk != last_week:
             units += weekly * (1 - 0.0005) / c
             invested += weekly
             last_week = wk
-        v = units * c
-        peak = max(peak, v - invested)
-        values.append(v)
-    lump_units = invested * (1 - 0.0005) / closes[0]
-    value_dca, value_lump = units * closes[-1], lump_units * closes[-1]
-    eq_lump = [lump_units * c for c in closes]
+    lump = invested * (1 - 0.0005) / btc.c[0]
     pk, mdd = 0.0, 0.0
-    for v in eq_lump:
-        pk = max(pk, v)
-        mdd = max(mdd, 1 - v / pk)
-    return {"start": dates[0], "end": dates[-1], "wplacone": invested, "dca_wartosc": value_dca,
-            "jednorazowo_wartosc": value_lump, "jednorazowo_max_obsuniecie": mdd}
+    for c in btc.c:
+        pk = max(pk, lump * c)
+        mdd = max(mdd, 1 - lump * c / pk)
+    return {"start": btc.dates[0], "end": btc.dates[-1], "wplacone": invested, "dca_wartosc": units * btc.c[-1],
+            "jednorazowo_wartosc": lump * btc.c[-1], "jednorazowo_max_obsuniecie": mdd}
 
 
 def fmt(s):
     if not s:
-        return "— | — | — | —"
-    return f"{s['total'] * 100:+.1f}% | {s['cagr'] * 100:+.1f}% | {s['sharpe']:.2f} | {s['max_dd'] * 100:.1f}%"
+        return "—"
+    return f"{s['total'] * 100:+.1f}% / {s['cagr'] * 100:+.1f}% / {s['sharpe']:.2f} / {s['max_dd'] * 100:.1f}%"
 
 
-def report(results, dca, hashes) -> str:
-    L = ["# Pakiet 40 strategii — etap 1: backtest D1", "",
-         f"- Obliczono: {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC, `research/pakiet40/run_etap1.py`. Reguły: `REGULY_ETAP1.md` (zapisane przed liczeniem).",
-         "- Status: obliczenie modelu offline, nie rekord RUN ani zgoda na handel. Widok modelu (wagi ciągłe, bez lota, bez dźwigni).",
-         "- Koszty: spread, prowizja od lota (Forex i metale), finansowanie przez noc; scenariusz bazowy, stresowy i bazowy z opóźnieniem o świecę.",
-         "- Werdykt: kryteria 1–5 protokołu v1 na okresie od 01.01.2025 (oglądanym wielokrotnie). To 12 kolejnych prób; "
-         "pojedynczy PASS może być przypadkiem i dopuszcza najwyżej do papieru.",
-         "- Dane: kopia `uniwersum_seria2_2026-11-20`, sumy SHA-256 w `wynik_etap1.json`.", "",
-         "## Wyniki (koszt bazowy)", "",
-         "Kolumny okresów: zwrot łączny | roczny | Sharpe | największe obsunięcie.", "",
-         "| Nr | Strategia | Rynki | Werdykt (od 2025) | Całość | 2009–2018 | 2019–2024 | od 2025 | Kup i trzymaj od 2025 | Stres od 2025 | Opóźnienie od 2025 | Śr. ekspozycja |",
-         "|---:|---|---|---|---|---|---|---|---|---|---|---:|"]
+def report(results, dca) -> str:
+    L = ["# Pakiet 40 strategii — etap 1: backtest D1 (reguły v2)", "",
+         f"- Obliczono: {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC, `research/pakiet40/run_etap1.py`. "
+         "Reguły: `REGULY_ETAP1.md` w wersji 2, zapisane i wypchnięte przed tym liczeniem.",
+         "- Wynik wersji 1 (26.11) jest wycofany: liczył wykonanie na zamknięciu dnia sygnału, czyli zaglądał w przyszłość.",
+         "- Status: obliczenie modelu offline, nie rekord RUN ani zgoda na handel. Widok modelu: wagi bez lota, bez dźwigni; "
+         "między decyzjami pozycja trzyma stałą liczbę jednostek (jak `run_seria2`).",
+         "- Wykonanie bazowe: otwarcie t+1; opóźnienie: otwarcie t+2; zamknięcie t tylko informacyjnie.",
+         f"- Werdykt: protokół v1, 6 z 6 na okresie od 01.01.2025 (oglądanym wielokrotnie). 11 prób; DSR przy {PRIOR_TRIALS + len(results)} próbach.",
+         "", "## Wyniki", "", "W komórce: zwrot łączny / roczny / Sharpe / największe obsunięcie (koszt bazowy, otwarcie t+1, "
+         "o ile nie zaznaczono inaczej). Okres zaczyna się od pierwszej świecy ciągłych danych rynku.", "",
+         "| Nr | Strategia | Werdykt | DSR | Całość | 2009–2018 | 2019–2024 | od 2025 | Kup i trzymaj od 2025 | Stres od 2025 | Opóźnienie t+2 od 2025 | Śr. ekspozycja |",
+         "|---:|---|---|---:|---|---|---|---|---|---|---|---:|"]
     for r in results:
-        b = r["bazowy"]
-        L.append(f"| {r['nr']} | {r['name']} | {', '.join(r['markets'])} | {r['verdict']}"
-                 + (f" ({'; '.join(r['failed'])})" if r["failed"] else "") + " | "
-                 + " | ".join(fmt(x) for x in (b["all"], b["periods"]["2009–2018"], b["periods"]["2019–2024"],
-                                                b["periods"]["od 2025"], r["kup_i_trzymaj"]["periods"]["od 2025"],
-                                                r["stresowy"]["periods"]["od 2025"], r["bazowy_opoznienie"]["periods"]["od 2025"]))
-                 + f" | {b['exposure'] * 100:.0f}% |")
+        b = r["bazowy"]["periods"]
+        dsr_txt = "—" if r["dsr"] is None else f"{r['dsr']:.2f}"
+        L.append(f"| {r['nr']} | {r['name']} | {r['verdict']}" + (f" ({'; '.join(r['failed'])})" if r["failed"] else "")
+                 + f" | {dsr_txt} | "
+                 + " | ".join(fmt(x) for x in (b["całość"], b["2009–2018"], b["2019–2024"], b["od 2025"],
+                                                r["kup_i_trzymaj"]["periods"]["od 2025"],
+                                                r["stresowy"]["periods"]["od 2025"], r["opoznienie_t2"]["periods"]["od 2025"]))
+                 + f" | {r['bazowy']['exposure'] * 100:.0f}% |")
+    L += ["", "## Wykonanie na zamknięciu dnia sygnału (tylko informacyjnie, optymistycznie)", "",
+          "| Nr | Strategia | Całość | od 2025 |", "|---:|---|---|---|"]
+    for r in results:
+        if "zamkniecie_informacyjnie" in r:
+            p = r["zamkniecie_informacyjnie"]["periods"]
+            L.append(f"| {r['nr']} | {r['name']} | {fmt(p['całość'])} | {fmt(p['od 2025'])} |")
+    L += ["", "## Sąsiedzi ±20% (kryterium 6, zwrot od 2025, koszt bazowy)", ""]
+    for r in results:
+        vals = ", ".join(f"{'/'.join(f'{k}={v}' for k, v in n['params'].items())}: "
+                         f"{'—' if not n['od 2025'] else format(n['od 2025']['total'] * 100, '+.1f') + '%'}" for n in r["sasiedzi"])
+        L.append(f"- {r['nr']} {r['name']}: {vals}")
     L += ["", "## Wykonalność przy 2 500 USD (najmniejszy lot przy ostatniej cenie)", "",
-          "| Nr | Rynek | Najmniejszy lot [USD] | Budżet rękawu [USD] | Wykonalne |", "|---:|---|---:|---:|---|"]
+          "| Nr | Rynek | Najmniejszy lot [USD] | Największy budżet rynku [USD] | Wykonalne |", "|---:|---|---:|---:|---|"]
     for r in results:
         for name, v in r["wykonalnosc_2500"].items():
             L.append(f"| {r['nr']} | {name} | {v['najmniejszy_lot_usd']:.0f} | {v['budzet_usd']:.0f} | "
-                     f"{'tak' if v['najmniejszy_lot_usd'] <= v['budzet_usd'] else 'NIE'} |")
-    L += ["", "## 7. DCA BTC vs jednorazowo (bez werdyktu)", "",
-          f"- Okres {dca['start']} – {dca['end']}, 100 USD co tydzień: wpłacono {dca['wplacone']:.0f} USD.",
-          f"- DCA: wartość końcowa {dca['dca_wartosc']:.0f} USD. Ta sama kwota jednorazowo na początku: {dca['jednorazowo_wartosc']:.0f} USD "
+                     f"{'tak' if 0 < v['najmniejszy_lot_usd'] <= v['budzet_usd'] else 'NIE'} |")
+    L += ["", "## 7. DCA BTC vs jednorazowo (bez werdyktu, poza rejestrem)", "",
+          f"- Okres {dca['start']} – {dca['end']}, 100 USD co tydzień: wpłacono {dca['wplacone']:.0f} USD; "
+          f"DCA {dca['dca_wartosc']:.0f} USD, jednorazowo {dca['jednorazowo_wartosc']:.0f} USD "
           f"(największe obsunięcie po drodze {dca['jednorazowo_max_obsuniecie'] * 100:.0f}%).",
-          "- To porównanie sposobu wejścia, nie strategia z przewagą; zależy głównie od tego, kiedy zaczynamy.",
           "", "## Czego ten wynik nie mówi", "",
-          "- Od 2025 to niecałe dwa lata i 7–8 kwartałów; okres był oglądany przy wcześniejszych hipotezach.",
-          "- SP500.r zastępuje SPY/QQQ; wyniki na ETF-ach (prowizja 6 USD za transakcję) byłyby gorsze dla strategii z częstym handlem.",
-          "- Risk parity bez obligacji nie jest „All Weather” z tabeli.",
-          "- Strategie intraday i wymagające danych spoza MT5 są w etapach 2 i 3."]
+          "- Od 2025 to niecałe dwa lata; okres był oglądany przy wcześniejszych hipotezach.",
+          "- Świece D1 są w czasie serwera brokera: IBS (nr 8) i przełom miesiąca (nr 21) to przybliżenie wersji ze źródła.",
+          "- SP500.r zastępuje SPY/QQQ; nr 14 (overnight drift) jest w etapie 2.",
+          "- Dane: każdy rynek liczony od ostatniej przerwy w świecach dłuższej niż 10 dni (jak `run_seria2`). "
+          "SP500.r ma lukę 30.04.2011–15.03.2018, więc SP500.r, XAUUSD+, XAGUSD i USOUSD zaczynają się w 03.2018, "
+          "BTCUSD w 05.2017, Forex w 11.2007. Kolumna 2009–2018 dla tych rynków to w praktyce tylko 2018. "
+          "Poprawkę dodano po pierwszym przeliczeniu wersji 2, gdy luka dawała ujemny kapitał w scenariuszu stresowym; "
+          "werdykty i DSR (liczone od 2025) się nie zmieniły.",
+          "- Finansowanie liczone z dzisiejszych swapów dla całej historii, także dla lat niskich stóp. Płacone jest z gotówki, "
+          "więc przy długim trzymaniu bez nowej decyzji waga pozycji rośnie ponad 1 (jak na rachunku CFD).",
+          "- „Kup i trzymaj” wchodzi na początku każdego okresu osobno. W pierwszym przeliczeniu wersji 2 wchodził w 2018 "
+          "i do 2025 miał już wagę około 1,6 od zapłaconego finansowania, co zawyżało jego obsunięcie.",
+          "- DSR: rozrzut Sharpe'a liczony z 11 prób tego etapu (Sharpe'ów dziennych z wcześniejszych 60 prób nie mamy w jednym zbiorze)."]
     return "\n".join(L) + "\n"
 
 
 def main() -> int:
     spreads = bt.s2.load_spreads(bt.s2.SPREAD_REPORT)
-    symbols = sorted({s for _, _, ms, _, _ in st.STRATEGIES for s in ms})
+    symbols = sorted({s for v in st.STRATEGIES.values() for s in v[1]} | {"BTCUSD"})
     cache = {s: bt.load(s, spreads=spreads) for s in symbols}
-    results = [evaluate(nr, name, ms, fn, kind, cache) for nr, name, ms, fn, kind in st.STRATEGIES]
+    results = [evaluate(nr, cache) for nr in st.STRATEGIES]
+    add_dsr(results)
     dca = dca_btc(cache["BTCUSD"])
-    hashes = bt.data_hashes(symbols)
     REPORTS.mkdir(parents=True, exist_ok=True)
-    (REPORTS / "wynik_etap1.json").write_text(json.dumps({"generated_at": datetime.now(timezone.utc).isoformat(),
-                                                         "status": "OFFLINE_UNQUALIFIED: obliczenie modelu, nie rekord RUN",
-                                                         "data_sha256": hashes, "results": results, "dca_btc": dca},
-                                                        ensure_ascii=False, indent=1), encoding="utf-8")
-    (REPORTS / "WYNIK_ETAP1.md").write_text(report(results, dca, hashes), encoding="utf-8")
+    (REPORTS / "wynik_etap1.json").write_text(json.dumps(
+        {"generated_at": datetime.now(timezone.utc).isoformat(), "rules": "REGULY_ETAP1.md v2",
+         "status": "OFFLINE_UNQUALIFIED: obliczenie modelu, nie rekord RUN", "data_sha256": bt.data_hashes(symbols),
+         "results": results, "dca_btc": dca}, ensure_ascii=False, indent=1), encoding="utf-8")
+    (REPORTS / "WYNIK_ETAP1.md").write_text(report(results, dca), encoding="utf-8")
     for r in results:
-        print(r["nr"], r["name"], r["verdict"], r["failed"])
+        print(r["nr"], r["name"], r["verdict"], r["failed"], None if r["dsr"] is None else round(r["dsr"], 3))
     return 0
 
 

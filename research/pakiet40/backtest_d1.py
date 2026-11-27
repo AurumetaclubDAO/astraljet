@@ -55,6 +55,10 @@ def load(symbol: str, folder: Path = DATA, spreads: dict | None = None) -> Bars:
     meta = json.loads((folder / f"{symbol}_D1.meta.json").read_text(encoding="utf-8"))
     with (folder / f"{symbol}_D1.csv").open(encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle))
+    # tylko ostatni ciągły odcinek (przerwa ≤ MAX_GAP_DAYS, jak w run_seria2): np. SP500.r ma lukę 2011–2018
+    start = max([i for i in range(1, len(rows)) if (date.fromisoformat(rows[i]["date"])
+                 - date.fromisoformat(rows[i - 1]["date"])).days > s2.MAX_GAP_DAYS] or [0])
+    rows = rows[start:]
     o, h, l, c = ([float(r[k]) for r in rows] for k in ("open", "high", "low", "close"))
     contract, last = float(meta["trade_contract_size"]), c[-1]
     commission = (LOT_COMMISSION_SIDE / (contract * last)
@@ -201,31 +205,56 @@ class Run:
 
 
 def simulate(markets: list[Bars], weights: list[tuple[list[float], list[float]]], scenario: str = "base") -> Run:
-    """Rachunek modelu na wspólnym kalendarzu markets[0].dates."""
+    """Rachunek modelu na wspólnym kalendarzu markets[0].dates, ta sama kolejność co run_seria2.simulate_account.
+
+    Waga docelowa działa tylko w chwili zmiany decyzji: wtedy transakcja do celu i jej koszt. Między zmianami
+    pozycja trzyma stałą liczbę jednostek, więc jej waga dryfuje z ceną (bez ukrytego, darmowego rebalansu).
+    Finansowanie: od wartości pozycji na zamknięciu dnia, za dni kalendarzowe od poprzedniej świecy.
+    Koszty w `run.costs` są w jednostkach kapitału (start = 1).
+    """
     dates = markets[0].dates
-    n = len(dates)
+    n, K = len(dates), len(markets)
     run = Run(dates, [0.0] * n, [0.0] * n)
-    prev_day = [0.0] * len(markets)
-    for t in range(1, n):
-        days = (date.fromisoformat(dates[t]) - date.fromisoformat(dates[t - 1])).days
-        g_on = g_day = cost = fin = expo = 0.0
-        for k, m in enumerate(markets):
-            on, day = weights[k][0][t], weights[k][1][t]
-            rate = s2.side_rate(m.costs, scenario) + m.commission * (s2.STRESS_COMMISSION if scenario == "stress" else 1)
-            turn = abs(on - prev_day[k]) + abs(day - on)
-            if turn > 1e-12:
+    cw = [0.0] * K                 # bieżące wagi po dryfie
+    target = [0.0] * K             # ostatni cel (do wykrywania zmiany decyzji)
+    rate = [s2.side_rate(m.costs, scenario) + m.commission * (s2.STRESS_COMMISSION if scenario == "stress" else 1)
+            for m in markets]
+    equity = 1.0
+
+    def trade(goal):
+        nonlocal equity
+        cost = 0.0
+        for k in range(K):
+            if goal[k] != target[k]:
+                cost += abs(goal[k] - cw[k]) * rate[k]
+                cw[k], target[k] = goal[k], goal[k]
                 run.changes += 1
-            cost += turn * rate
-            if on:
-                fin += abs(on) * s2.financing_rate(m.costs, scenario, 1 if on > 0 else -1) * days / 365
-            g_on += on * (m.o[t] / m.c[t - 1] - 1)
-            g_day += day * (m.c[t] / m.o[t] - 1)
-            expo += abs(day)
-            prev_day[k] = day
-        run.returns[t] = (1 + g_on) * (1 + g_day) - 1 - cost - fin
-        run.exposure[t] = expo
-        run.costs["spread_prowizja"] += cost
-        run.costs["finansowanie"] += fin
+        run.costs["spread_prowizja"] += cost * equity
+        return cost
+
+    def move(rets, cost):
+        """Koszt płacony z gotówki (jak w run_seria2): pozycje zostają, kapitał maleje o koszt."""
+        growth = 1 - cost + sum(cw[k] * rets[k] for k in range(K))
+        for k in range(K):
+            cw[k] = cw[k] * (1 + rets[k]) / growth if growth > 0 else 0.0
+        return growth
+
+    for t in range(1, n):
+        start = equity
+        c_on = trade([weights[k][0][t] for k in range(K)])                  # na zamknięciu t-1
+        equity *= move([m.o[t] / m.c[t - 1] - 1 for m in markets], c_on)
+        c_day = trade([weights[k][1][t] for k in range(K)])                 # na otwarciu t
+        equity *= move([m.c[t] / m.o[t] - 1 for m in markets], c_day)
+        days = (date.fromisoformat(dates[t]) - date.fromisoformat(dates[t - 1])).days
+        fin = sum(abs(cw[k]) * s2.financing_rate(m.costs, scenario, 1 if cw[k] > 0 else -1)
+                  for k, m in enumerate(markets) if cw[k]) * days / 365
+        run.costs["finansowanie"] += fin * equity
+        equity *= 1 - fin
+        if fin:  # finansowanie z gotówki: pozycje te same, kapitał mniejszy, więc wagi rosną
+            for k in range(K):
+                cw[k] /= 1 - fin
+        run.returns[t] = equity / start - 1
+        run.exposure[t] = sum(abs(x) for x in cw)
     return run
 
 
@@ -246,17 +275,40 @@ def stats(dates, returns, start="0000", end="9999") -> dict | None:
     per_year = len(pick) / years
     rs = [r for _, r in pick]
     sd = statistics.pstdev(rs)
-    return {"start": pick[0][0], "end": pick[-1][0], "total": equity - 1, "cagr": equity ** (1 / years) - 1,
+    return {"start": pick[0][0], "end": pick[-1][0], "total": equity - 1,
+            "cagr": equity ** (1 / years) - 1 if equity > 0 else -1.0,
             "sharpe": statistics.fmean(rs) / sd * math.sqrt(per_year) if sd > 0 else 0.0, "max_dd": dd,
             "pos_quarters": sum(v > 1 for v in quarters.values()) / len(quarters), "quarters": len(quarters)}
 
 
-def verdict(base: dict | None, stress: dict | None, bench: dict | None) -> tuple[str, list[str]]:
-    """Kryteria 1–5 protokołu v1 na okresie od 2025 (kryterium 6 nie dotyczy: brak strojenia)."""
-    if not base or not stress or not bench:
+def verdict(base: dict | None, stress: dict | None, bench: dict | None,
+            neighbours: list[dict | None]) -> tuple[str, list[str]]:
+    """Kryteria 1–6 protokołu v1 na okresie od 2025; 6: wszyscy sąsiedzi ±20% z dodatnim zwrotem netto."""
+    if not base or not stress or not bench or not neighbours or any(n is None for n in neighbours):
         return "BRAK DANYCH", []
     calmar = lambda s: s["cagr"] / s["max_dd"] if s["max_dd"] > 0 else math.inf  # noqa: E731
     checks = [("koszt stresowy > 0", stress["total"] > 0), ("Sharpe ≥ 0,7", base["sharpe"] >= 0.7),
               ("zysk/obsunięcie > kup i trzymaj", calmar(base) > calmar(bench)), ("obsunięcie ≤ 25%", base["max_dd"] <= 0.25),
-              ("≥ 60% dodatnich kwartałów", base["pos_quarters"] >= 0.6)]
+              ("≥ 60% dodatnich kwartałów", base["pos_quarters"] >= 0.6),
+              ("sąsiedzi dodatni", all(n["total"] > 0 for n in neighbours))]
     return ("PASS" if all(ok for _, ok in checks) else "FAIL"), [name for name, ok in checks if not ok]
+
+
+def deflated_sharpe(returns: list[float], trial_sharpes: list[float], n_trials: int) -> float | None:
+    """Deflated Sharpe Ratio (Bailey, López de Prado): prawdopodobieństwo, że prawdziwy Sharpe > 0
+    po uwzględnieniu liczby prób. Sharpe dzienny (bez przeliczania na rok)."""
+    from statistics import NormalDist
+    T = len(returns)
+    if T < 30 or len(trial_sharpes) < 2:
+        return None
+    mu, sd = statistics.fmean(returns), statistics.pstdev(returns)
+    if sd == 0:
+        return None
+    sr = mu / sd
+    skew = sum(((r - mu) / sd) ** 3 for r in returns) / T
+    kurt = sum(((r - mu) / sd) ** 4 for r in returns) / T
+    nd, gamma = NormalDist(), 0.5772156649
+    v = statistics.pvariance(trial_sharpes)
+    sr0 = math.sqrt(v) * ((1 - gamma) * nd.inv_cdf(1 - 1 / n_trials) + gamma * nd.inv_cdf(1 - 1 / (n_trials * math.e)))
+    denom = 1 - skew * sr + (kurt - 1) / 4 * sr ** 2
+    return nd.cdf((sr - sr0) * math.sqrt(T - 1) / math.sqrt(denom)) if denom > 0 else None
