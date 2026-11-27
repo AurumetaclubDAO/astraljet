@@ -147,6 +147,31 @@ def fmt(s):
     return f"{s['total'] * 100:+.1f}% / {s['cagr'] * 100:+.1f}% / {s['sharpe']:.2f} / {s['max_dd'] * 100:.1f}%"
 
 
+def few_neighbours(results) -> list[str]:
+    """Uwagi do raportu: mniej niż 8 sąsiadów (protokół v1 mówi o 8) i PASS, którego nie da się złożyć w lotach."""
+    out = []
+    short = [f"nr {r['nr']} ({len(r['sasiedzi'])})" for r in results if len(r["sasiedzi"]) < 8]
+    if short:
+        out.append("- Protokół v1 mówi o 8 sąsiadach. Strategie z jednym parametrem mają ich mniej: " + ", ".join(short)
+                   + ". Sprawdzenie odporności (kryterium 6) jest dla nich słabsze.")
+    for r in results:
+        if r["verdict"] == "PASS" and not feasible(r):
+            o, s = r["bazowy"]["periods"]["od 2025"], r["stresowy"]["periods"]["od 2025"]
+            out.append(f"- Nr {r['nr']}: PASS tylko w widoku modelu. Sharpe {o['sharpe']:.2f} przy progu 0,70, "
+                       f"w stresie {s['sharpe']:.2f}. Przy 2 500 USD nie da się go złożyć w lotach, więc nie idzie na papier.")
+    return out
+
+
+def feasible(r) -> bool:
+    return all(0 < v["najmniejszy_lot_usd"] <= v["budzet_usd"] for v in r["wykonalnosc_2500"].values())
+
+
+def verdict_text(r) -> str:
+    if r["verdict"] != "PASS":
+        return r["verdict"]
+    return "PASS w widoku modelu" + ("" if feasible(r) else ", niewykonalny przy 2 500 USD")
+
+
 def report(results, dca) -> str:
     L = ["# Pakiet 40 strategii — etap 1: backtest D1 (reguły v2)", "",
          f"- Obliczono: {datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC, `research/pakiet40/run_etap1.py`. "
@@ -164,7 +189,7 @@ def report(results, dca) -> str:
     for r in results:
         b = r["bazowy"]["periods"]
         dsr_txt = "—" if r["dsr"] is None else f"{r['dsr']:.2f} / {r['dsr_83']:.2f}"
-        L.append(f"| {r['nr']} | {r['name']} | {r['verdict']}" + (f" ({'; '.join(r['failed'])})" if r["failed"] else "")
+        L.append(f"| {r['nr']} | {r['name']} | {verdict_text(r)}" + (f" ({'; '.join(r['failed'])})" if r["failed"] else "")
                  + f" | {dsr_txt} | "
                  + " | ".join(fmt(x) for x in (b["całość"], b["2009–2018"], b["2019–2024"], b["od 2025"],
                                                 r["kup_i_trzymaj"]["periods"]["od 2025"],
@@ -203,7 +228,9 @@ def report(results, dca) -> str:
           "- Finansowanie liczone z dzisiejszych swapów dla całej historii, także dla lat niskich stóp. Płacone jest z gotówki, "
           "więc przy długim trzymaniu bez nowej decyzji waga pozycji rośnie ponad 1 (jak na rachunku CFD).",
           "- „Kup i trzymaj” wchodzi na początku każdego okresu osobno. W pierwszym przeliczeniu wersji 2 wchodził w 2018 "
-          "i do 2025 miał już wagę około 1,6 od zapłaconego finansowania, co zawyżało jego obsunięcie.",
+          "i do 2025 miał już wagę około 1,6 od zapłaconego finansowania, co zawyżało jego obsunięcie i ułatwiało kryterium 3 "
+          "(zysk do obsunięcia lepszy niż kup i trzymaj).",
+          *few_neighbours(results),
           "- DSR: rozrzut Sharpe'a liczony z 11 prób tego etapu (Sharpe'ów dziennych z wcześniejszych 60 prób nie mamy w jednym zbiorze)."]
     return "\n".join(L) + "\n"
 

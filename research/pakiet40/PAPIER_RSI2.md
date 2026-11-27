@@ -19,14 +19,15 @@ z modelem. Nic nie idzie do brokera. O DEMO decyduje Karol osobno, po raporcie z
 
 - Kapitał wirtualny 2 500 USD. Wielkość pozycji w lotach według specyfikacji brokera, w dół do kroku lota
   (`astraljet.lab.position_sizing`, limit sumy 1, limit jednego rynku 1, bo to strategia jednego rynku).
-  Przy obecnej cenie najmniejszy lot to około 717 USD, więc pozycja to kilka lotów i część kapitału zostaje w gotówce.
+  Krok lota to 0,1 (około 717 USD przy obecnej cenie). Zaokrąglenie zawsze w dół, bez dźwigni: dziś to 0,3 lota,
+  około 2 150 USD, a reszta kapitału zostaje w gotówce.
 - Zlecenia wyłącznie przez `PaperExecutor`: środowisko `paper-pakiet40-rsi2`, mandat PAPER
   (`max_notional` i `max_gross_exposure` = 100% bieżącego kapitału, bez krótkiej pozycji). Limit nie jest niższy
   niż wartość trzymanej pozycji, żeby zamknięcie zawsze przeszło: koszt i finansowanie schodzą z gotówki,
   więc pozycja bywa warta odrobinę więcej niż kapitał.
   Klucz zlecenia = środowisko:dzień:rynek, więc ponowne uruchomienie nie wykona zlecenia drugi raz.
-- Koszt bazowy jak w backteście: połowa spreadu (z pomiaru na tickach) + 1 pb na stronę, finansowanie według swapu
-  za dni kalendarzowe od wartości pozycji na zamknięciu.
+- Koszt bazowy jak w backteście: połowa spreadu (z pomiaru na tickach) + 1 pb na stronę, prowizja 0 (indeks),
+  finansowanie według swapu z warunków brokera za dni kalendarzowe od wartości pozycji na zamknięciu.
 - Hamulec obsunięcia `astraljet.lab.drawdown_brake`: próg to wymagany parametr, ustala go Karol.
   Po zadziałaniu sygnał jest ignorowany (waga 0) do zwolnienia przez Karola.
 - Dzień t jest księgowany dopiero, gdy jest zakończony (data świecy wcześniejsza niż bieżący dzień serwera).
@@ -35,6 +36,10 @@ z modelem. Nic nie idzie do brokera. O DEMO decyduje Karol osobno, po raporcie z
   księgowane, a powód trafia do raportu.
 
 ## Codzienny przebieg
+
+O 23:45 czasu polskiego jest 00:45 czasu serwera, czyli przerwa w notowaniach: świeca dnia t jest zamknięta,
+a świecy t+1 jeszcze nie ma. Sygnał z dnia t jest więc zapisywany tego samego wieczoru, a transakcję po cenie
+otwarcia świecy t+1 księguje następny przebieg.
 
 Wrapper `scripts/paper_seria2_dzienny.py` (zadanie `AstraJet-Paper-Seria2`, pon–pt 23:45) dostaje dwa kroki
 po krokach serii 2: odczyt D1 `SP500.r` z terminala danych do `research/daily-data/data/paper_pakiet40`
@@ -57,7 +62,10 @@ paper +11,0% obok modelu +14,3% (pozycja to około 85% kapitału przez zaokrągl
 
 ## Czas trwania i ocena (propozycja do decyzji Karola)
 
+- Strategia jest w rynku przez około 11% dni, czyli kilka transakcji na kwartał. Paper sprawdzi wykonanie
+  (sygnały, księgowania, koszty). Przewagi nie sprawdzi: na to próba będzie za krótka.
 - Co najmniej 3 miesiące i co najmniej 3 zamknięte pozycje (w danych od 2018 było to około 8–12 wejść rocznie).
+  Po spełnieniu obu warunków raport wraca do Karola z pytaniem o DEMO.
 - Ocena drogi: zero rozbieżności między księgą a pozycją wykonawcy, zero pominiętych dni bez zapisanego powodu,
   zlecenia na otwarciu następnej świecy po każdej zmianie sygnału, zwrot paper zgodny z modelem po uwzględnieniu lota.
 - Wynik idzie do Karola. DEMO tylko po jego decyzji dla tej strategii; komponent wysyłający zlecenia uruchamia Karol.
