@@ -15,6 +15,10 @@ H1_FILE = RESEARCH / 'btc-eth-weekly' / 'reports' / 'wynik_h1.json'
 H23_FILE = RESEARCH / 'daily-trend' / 'reports' / 'wynik_h2_h3.json'
 DIAG_FILE = RESEARCH / 'daily-trend' / 'reports' / 'diag_finansowanie.json'
 S2_FILE = RESEARCH / 'daily-trend' / 'reports' / 'wynik_seria2_2500.json'
+P40_FILE = RESEARCH / 'pakiet40' / 'reports' / 'wynik_etap1.json'
+P40_DIAG_FILE = RESEARCH / 'pakiet40' / 'reports' / 'przebiegi_diagnostyczne.json'
+P40_CRITERIA = 6
+P40_MAIN = (('bazowy', 'bazowy', 't+1'), ('stresowy', 'stresowy', 't+1'), ('opoznienie_t2', 'bazowy', 't+2'))
 OUT_FILE = RESEARCH / 'REJESTR_PROB.md'
 S2_TITLES = {'H4': 'trend w obie strony, koszyk CFD w lotach', 'H5': 'trend tylko długi, koszyk CFD w lotach'}
 # Hipotezy z regułami zapisanymi w SPEC_H2_H3.md; liczba wariantów na każdą wynika z tego pliku.
@@ -52,6 +56,26 @@ def rows_h23(result: dict) -> list[list[str]]:
     return rows
 
 
+def rows_p40(result: dict) -> list[list[str]]:
+    """Pakiet 40, etap 1: warianty główne (koszt × wykonanie), wykonanie na zamknięciu (informacyjnie) i sąsiedzi."""
+    code = f"P40-{result['nr']}"
+
+    def row(label, role, params, cost, delay, oos):
+        oos = oos or {}
+        return [code, label, role, params, cost, delay, pct(oos.get('total')),
+                pct(oos.get('max_dd')).lstrip('+'), num(oos.get('sharpe'))]
+
+    rows = [row(f'główny_{cost}_{delay}', 'główny', 'główne', cost, delay, result[key]['periods'].get('od 2025'))
+            for key, cost, delay in P40_MAIN if key in result]
+    if result.get('zamkniecie_informacyjnie'):
+        rows.append(row('zamknięcie_t', 'informacyjny', 'główne', 'bazowy', 't (zamknięcie)',
+                        result['zamkniecie_informacyjnie']['periods'].get('od 2025')))
+    for n in result.get('sasiedzi', []):
+        params = ', '.join(f'{k}={v}' for k, v in n['params'].items())
+        rows.append(row(f'sąsiad_{params}', 'sąsiad', params, 'bazowy', 't+1', n.get('od 2025')))
+    return rows
+
+
 def build() -> str:
     summary, rows = [], []
     if H1_FILE.exists():
@@ -80,6 +104,16 @@ def build() -> str:
                             str(len(r['variants']) + len(r['neighbours'])), s2['generated_at'][:10],
                             f'{len(hashes)} plików, w pliku wyniku' if hashes else 'w pliku wyniku'])
             rows += rows_h23({**r, 'code': r['hypothesis']})
+    if P40_FILE.exists():
+        p40 = json.loads(P40_FILE.read_text(encoding='utf-8'))
+        hashes = p40.get('data_sha256') or {}
+        for r in p40['results']:
+            variants = rows_p40(r)
+            dsr = '' if r.get('dsr') is None else f", DSR {num(r['dsr'])} przy {r.get('dsr_trials')} próbach"
+            summary.append([f"P40-{r['nr']}", f"{r['name']} ({', '.join(r['markets'])}){dsr}", r['verdict'],
+                            f"{P40_CRITERIA - len(r['failed'])} z {P40_CRITERIA}" if r['verdict'] in ('PASS', 'FAIL') else 'brak',
+                            str(len(variants)), p40['generated_at'][:10], f'{len(hashes)} plików, w pliku wyniku'])
+            rows += variants
     for code, title in PLANNED.items():
         if code not in done:
             summary.append([code, title, 'NIEURUCHOMIONE', 'brak', f'0 z {PLANNED_TRIALS} zapisanych', 'brak', 'brak'])
@@ -106,6 +140,13 @@ def build() -> str:
             oos = r['out_of_sample']
             lines.append(f"| wpływ finansowania | {r['strategy']} | {r['financing_multiplier']} | {pct(oos['net_return'])} | "
                          f"{pct(oos['max_drawdown']).lstrip('+')} | {num(oos['sharpe'])} |")
+    if P40_DIAG_FILE.exists():
+        runs = json.loads(P40_DIAG_FILE.read_text(encoding='utf-8'))['runs']
+        lines += ['', '## Przebiegi diagnostyczne pakietu 40', '',
+                  f"Poza werdyktem, na okresie oglądanym wcześniej. Liczba przebiegów: {sum(r['przebiegi'] for r in runs)}. "
+                  'Wycofany wynik też został obejrzany, więc liczy się do ostrożności.', '',
+                  '| Data | Kto | Przebiegi | Opis | Źródło |', '|---|---|---|---|---|']
+        lines += [f"| {r['data']} | {r['kto']} | {r['przebiegi']} | {r['opis']} | {r['zrodlo']} |" for r in runs]
     return '\n'.join(lines) + '\n'
 
 

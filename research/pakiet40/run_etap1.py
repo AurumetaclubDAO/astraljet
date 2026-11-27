@@ -18,6 +18,7 @@ import strategie_etap1 as st  # noqa: E402
 REPORTS = Path(__file__).resolve().parent / "reports"
 CAPITAL = 2500.0
 PRIOR_TRIALS = 60
+V1_TRIALS = 12  # wycofana wersja 1 (commit 0f86861): jej wyniki zostały obejrzane
 
 
 def combine(runs: list[bt.Run]) -> tuple[list[str], list[float], float]:
@@ -118,6 +119,8 @@ def add_dsr(results):
     for r in results:
         r["dsr"] = bt.deflated_sharpe(r["_oos_returns"], trial, n)
         r["dsr_trials"] = n
+        # wrażliwość: 60 wcześniejszych + 12 z wycofanej wersji 1 + 11 z wersji 2
+        r["dsr_83"] = bt.deflated_sharpe(r["_oos_returns"], trial, PRIOR_TRIALS + V1_TRIALS + len(results))
         del r["_oos_returns"]
 
 
@@ -152,14 +155,15 @@ def report(results, dca) -> str:
          "- Status: obliczenie modelu offline, nie rekord RUN ani zgoda na handel. Widok modelu: wagi bez lota, bez dźwigni; "
          "między decyzjami pozycja trzyma stałą liczbę jednostek (jak `run_seria2`).",
          "- Wykonanie bazowe: otwarcie t+1; opóźnienie: otwarcie t+2; zamknięcie t tylko informacyjnie.",
-         f"- Werdykt: protokół v1, 6 z 6 na okresie od 01.01.2025 (oglądanym wielokrotnie). 11 prób; DSR przy {PRIOR_TRIALS + len(results)} próbach.",
+         f"- Werdykt: protokół v1, 6 z 6 na okresie od 01.01.2025 (oglądanym wielokrotnie). 11 prób; DSR przy {PRIOR_TRIALS + len(results)} próbach "
+         f"oraz, jako wrażliwość, przy {PRIOR_TRIALS + V1_TRIALS + len(results)} (z 12 próbami wycofanej wersji 1).",
          "", "## Wyniki", "", "W komórce: zwrot łączny / roczny / Sharpe / największe obsunięcie (koszt bazowy, otwarcie t+1, "
          "o ile nie zaznaczono inaczej). Okres zaczyna się od pierwszej świecy ciągłych danych rynku.", "",
-         "| Nr | Strategia | Werdykt | DSR | Całość | 2009–2018 | 2019–2024 | od 2025 | Kup i trzymaj od 2025 | Stres od 2025 | Opóźnienie t+2 od 2025 | Śr. ekspozycja |",
+         "| Nr | Strategia | Werdykt | DSR (N=71 / N=83) | Całość | 2009–2018 | 2019–2024 | od 2025 | Kup i trzymaj od 2025 | Stres od 2025 | Opóźnienie t+2 od 2025 | Śr. ekspozycja |",
          "|---:|---|---|---:|---|---|---|---|---|---|---|---:|"]
     for r in results:
         b = r["bazowy"]["periods"]
-        dsr_txt = "—" if r["dsr"] is None else f"{r['dsr']:.2f}"
+        dsr_txt = "—" if r["dsr"] is None else f"{r['dsr']:.2f} / {r['dsr_83']:.2f}"
         L.append(f"| {r['nr']} | {r['name']} | {r['verdict']}" + (f" ({'; '.join(r['failed'])})" if r["failed"] else "")
                  + f" | {dsr_txt} | "
                  + " | ".join(fmt(x) for x in (b["całość"], b["2009–2018"], b["2019–2024"], b["od 2025"],
