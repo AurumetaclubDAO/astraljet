@@ -1,57 +1,66 @@
 # Pakiet 40 strategii — etap 1: reguły zapisane przed liczeniem
 
-Data: 26.11.2026. Polecenie Karola (26.11): „Odpal natychmiast backtesting, zaczynając od dwudziestu sześciu
-strategii łatwych do przetestowania na danych historycznych. Pipeline: backtesting, potem demo.”
-Źródło listy: tabela „40 strategii tradingowych z Reddita i X” (canvas Cursor, stan na 26.11.2026); 26 z nich ma
-przydatność do backtestu „Wysoka”. Etap 1 obejmuje te, które da się policzyć na naszych danych D1 z MT5.
+Wersja 2 z 27.11.2026, zapisana przed ponownym liczeniem. Wersja 1 z 26.11.2026 (historia w Git) liczyła
+wykonanie „na zamknięciu dnia sygnału”. To zaglądanie w przyszłość: sygnał z zamknięcia t jest znany dopiero
+po zamknięciu, a dzienny przebieg rusza o 23:45. Wynik wersji 1 (dwa PASS) jest wycofany.
 
-Status wyniku: obliczenie modelu offline. Nie jest rekordem RUN ani zgodą na handel. Reguł nie stroimy:
-parametry są wzięte z opisów w źródłach (wartości „podręcznikowe”) i nie zmieniają się po wyniku.
+Polecenie Karola (26.11): „Odpal natychmiast backtesting, zaczynając od dwudziestu sześciu strategii łatwych
+do przetestowania na danych historycznych. Pipeline: backtesting, potem demo.” Źródło listy: tabela
+„40 strategii tradingowych z Reddita i X” (stan na 26.11.2026); 26 ma przydatność do backtestu „Wysoka”.
+Etap 1 obejmuje te, które da się policzyć na naszych świecach D1 z MT5: **11 strategii = 11 prób** w rejestrze
+(DCA BTC poza rejestrem).
+
+Status wyniku: obliczenie modelu offline. Nie jest rekordem RUN ani zgodą na handel. Parametry są wzięte
+z opisów w źródłach i nie zmieniają się po wyniku.
 
 ## Dane i rachunek
 
-- Świece D1 z kopii zamrożonej `research/daily-data/data/uniwersum_seria2_2026-11-20/` (sumy SHA-256 w wyniku).
-- Odpowiednik SPY/QQQ z długą historią: `SP500.r` (CFD na indeks, od 09.2009). Krypto: `BTCUSD`, `ETHUSD`.
-- Widok modelu: waga jako ułamek kapitału, bez zaokrąglania do lota, bez dźwigni (suma |wag| ≤ 1).
-  Wykonalność przy 2 500 USD (najmniejszy lot) jest podana osobno.
-- Decyzja z danych do zamknięcia dnia t. Wykonanie na zamknięciu t albo na otwarciu t+1 — według reguły.
-  Wariant z opóźnieniem: wykonanie o jedną świecę później.
+- Świece D1 z kopii zamrożonej `research/daily-data/data/uniwersum_seria2_2026-11-20/` (SHA-256 w wyniku).
+  Świeca D1 jest liczona w czasie serwera brokera (GMT+2/+3), nie w godzinach sesji giełdowej.
+- Odpowiednik SPY/QQQ z długą historią: `SP500.r` (CFD na indeks, notowany prawie całą dobę, od 09.2009).
+- Widok modelu: waga jako ułamek kapitału, bez lota, bez dźwigni (suma |wag| ≤ 1). Między decyzjami pozycja
+  trzyma stałą liczbę jednostek (waga dryfuje z ceną), tak jak w `run_seria2.simulate_account`; transakcja
+  i jej koszt są tylko przy zmianie decyzji.
+- **Wykonanie bazowe: otwarcie dnia t+1** po sygnale z zamknięcia t. Wariant z opóźnieniem: otwarcie t+2.
+  Wykonanie na zamknięciu t jest pokazane tylko informacyjnie jako wynik optymistyczny i nie wchodzi do werdyktu.
 - Koszty: spread (mediana z pomiaru na tickach, inaczej z danych świec), bazowy = połowa spreadu + 1 pb na stronę,
-  stresowy = pełny spread + 2 pb; prowizja: Forex i metale 3 USD za stronę od pełnego lota, ETF-y 6 USD za
-  transakcję (tu: nieużywane), indeksy, ropa i krypto 0; finansowanie pozycji trzymanej przez noc według swapów
-  brokera (bazowo; stresowo × 1,5 + 1 pp rocznie), naliczane za dni kalendarzowe.
+  stresowy = pełny spread + 2 pb; prowizja: Forex i metale 3 USD za stronę od pełnego lota (stresowo × 1,5);
+  indeksy, ropa i krypto 0; finansowanie według swapów brokera (bazowo; stresowo × 1,5 + 1 pp rocznie),
+  od wartości pozycji na zamknięciu, za dni kalendarzowe — jak w `run_seria2`.
+- Zgodność rachunku sprawdzona testem z `run_seria2.simulate_account` (hipoteza BENCH, kapitał 1e7).
 - Okresy w raporcie: całość, 2009–2018, 2019–2024 i od 2025 (ten ostatni oglądany wielokrotnie).
 
-## Strategie (numery z tabeli)
+## Strategie
 
-| Nr | Strategia | Rynek | Reguła | Wykonanie |
+| Nr | Strategia | Rynek | Reguła (parametry główne) | Sąsiedzi ±20% (kryterium 6) |
 |---:|---|---|---|---|
-| 2 | RSI(2) Connorsa | SP500.r | długa, gdy zamknięcie > SMA200 i RSI(2) < 10; wyjście, gdy zamknięcie > SMA5 | zamknięcie |
-| 8 | IBS + dolne pasmo | SP500.r | pasmo = najwyższe maksimum z 10 dni − 2,5 × średni zakres (max−min) z 25 dni; długa, gdy zamknięcie < pasmo i IBS < 0,3; wyjście, gdy zamknięcie > wczorajsze maksimum | zamknięcie |
-| 14 | Overnight drift | SP500.r | długa od zamknięcia do otwarcia następnego dnia, codziennie | zamknięcie → otwarcie |
-| 15 | Timing SMA200 | SP500.r | długa, gdy zamknięcie > SMA200, inaczej gotówka | otwarcie |
-| 17 | Bollinger + SMA200 | SP500.r | długa, gdy zamknięcie < dolne pasmo BB(20; 2) i zamknięcie > SMA200; wyjście, gdy zamknięcie > SMA20 | zamknięcie |
-| 21 | Przełom miesiąca | SP500.r | długa od zamknięcia 4. sesji przed końcem miesiąca do zamknięcia 3. sesji nowego miesiąca | zamknięcie |
-| 24 | Risk parity (częściowo) | SP500.r, XAUUSD+, USOUSD, EURUSD+ | waga 1/zmienność z 60 dni, tylko długie, suma 1, rebalans miesięczny; brak obligacji (brak danych) | otwarcie |
-| 31 | Golden cross | SP500.r, BTCUSD | długa, gdy SMA50 > SMA200 | otwarcie |
-| 32 | Pary (kointegracja) | XAUUSD+ / XAGUSD | spread log-cen z betą z regresji 60 dni; z-score 60 dni; wejście |z| > 2 (krótka droższa noga, długa tańsza), wyjście |z| < 0,5; po 0,5 kapitału na nogę | otwarcie |
-| 35 | Przecięcie EMA 9/21 | SP500.r, BTCUSD (długie); EURUSD+ (obie strony) | długa (krótka), gdy EMA9 > (<) EMA21 | otwarcie |
-| 36 | Supertrend + DEMA200 | SP500.r, BTCUSD | długa, gdy Supertrend(10; 3) wzrostowy i zamknięcie > DEMA200 | otwarcie |
-| 38 | Turtle / Donchian (system 1) | SP500.r, XAUUSD+, XAGUSD, USOUSD, EURUSD+, GBPUSD+, AUDUSD+, BTCUSD | wejście na wybiciu 20-dniowego maksimum (minimum), wyjście na 10-dniowym przeciwnym; równe ryzyko 1/zmienność, suma ≤ 1 | otwarcie |
-| 7 | DCA BTC vs jednorazowo | BTCUSD | stała kwota co tydzień przez cały okres vs ta sama kwota na początku; raport wartości końcowej i obsunięć (nie jest strategią handlową, bez werdyktu) | zamknięcie |
+| 2 | RSI(2) Connorsa | SP500.r | długa, gdy zamknięcie > SMA200 i RSI(2) < 10; wyjście, gdy zamknięcie > SMA5 | próg RSI {8, 10, 12} × SMA {160, 200, 240} |
+| 8 | IBS + dolne pasmo | SP500.r | pasmo = maksimum z 10 dni − 2,5 × średni zakres z 25 dni; długa, gdy zamknięcie < pasmo i IBS < 0,3; wyjście, gdy zamknięcie > wczorajsze maksimum. IBS liczony ze świecy w czasie serwera: przybliżenie wersji ze źródła | mnożnik {2,0; 2,5; 3,0} × próg IBS {0,24; 0,30; 0,36} |
+| 15 | Timing SMA200 | SP500.r | długa, gdy zamknięcie > SMA200, inaczej gotówka | SMA {160, 240} |
+| 17 | Bollinger + SMA200 | SP500.r | długa, gdy zamknięcie < dolne pasmo BB(20; 2) i > SMA200; wyjście, gdy zamknięcie > SMA20 | okres {16, 20, 24} × szerokość {1,6; 2; 2,4} |
+| 21 | Przełom miesiąca | SP500.r | długa przez ostatnie 4 sesje miesiąca i pierwsze 3 sesje nowego (sesje z kalendarza pon–pt, świece w czasie serwera: przybliżenie) | sesje przed końcem {3, 4, 5} × po początku {2, 3, 4} |
+| 24 | Risk parity bez obligacji | SP500.r, XAUUSD+, USOUSD, EURUSD+ | waga 1/zmienność z 60 dni, tylko długie, suma 1, rebalans miesięczny. TLT ma w kopii tylko 142 świece, więc obligacji nie dodajemy | okno {48, 72} |
+| 31 | Golden cross 50/200 | SP500.r, BTCUSD (po równo) | długa, gdy SMA50 > SMA200 | szybka {40, 50, 60} × wolna {160, 200, 240} |
+| 32 | Pary XAU/XAG | XAUUSD+, XAGUSD | beta z regresji 60 dni, z-score 60 dni; wejście |z| > 2, wyjście |z| < 0,5; po 0,5 kapitału na nogę | okno {48, 60, 72} × wejście {1,6; 2; 2,4} |
+| 35 | Przecięcie EMA 9/21 | SP500.r, BTCUSD (długie), EURUSD+ (obie strony), po równo | długa (krótka), gdy EMA9 > (<) EMA21 | szybka {7, 9, 11} × wolna {17, 21, 25} |
+| 36 | Supertrend + DEMA200 | SP500.r, BTCUSD (po równo) | długa, gdy Supertrend(10; 3) wzrostowy i zamknięcie > DEMA200 | ATR {8, 10, 12} × mnożnik {2,4; 3; 3,6} |
+| 38 | Turtle / Donchian 20/10 | SP500.r, XAUUSD+, XAGUSD, USOUSD, EURUSD+, GBPUSD+, AUDUSD+, BTCUSD | wejście na wybiciu 20-dniowego maksimum (minimum), wyjście na 10-dniowym przeciwnym; wielkość 1/zmienność ustalana przy wejściu, suma ≤ 1 | wejście {16, 20, 24} × wyjście {8, 10, 12} |
+| 7 | DCA BTC vs jednorazowo | BTCUSD | 100 USD co tydzień vs ta sama kwota na początku (bez werdyktu, poza rejestrem) | — |
 
-Strategia z wieloma rynkami (31, 35, 36) to jedna próba z równym podziałem kapitału między rynki.
+Nr 14 (overnight drift) przechodzi do etapu 2: świece D1 `SP500.r` są w czasie serwera, więc przejście od
+zamknięcia do otwarcia to dzienna przerwa w notowaniach CFD, a nie noc giełdowa. Etap 2 policzy go na świecach
+H1 lub M5 od 16:00 do 09:30 czasu nowojorskiego.
 
 ## Kryteria
 
-Jak w protokole v1 (kryteria 1–5 na okresie od 01.01.2025 oraz ten sam zestaw na 2019–2024 informacyjnie);
-kryterium 6 (sąsiedzi) nie dotyczy, bo parametry nie były strojone — sąsiedzi są liczeni informacyjnie
-(parametry ±20%). Każda strategia to jedna próba w rejestrze. Przy 60 dotychczasowych wariantach i kolejnych
-26 strategiach pojedynczy dobry wynik może być przypadkiem; dlatego wynik dopuszcza najwyżej do papieru,
-a o DEMO decyduje Karol.
+Protokół v1 bez zmian: 6 z 6 na okresie od 01.01.2025, wariant główny = wykonanie na otwarciu t+1, koszt
+bazowy. Kryterium 6: wszyscy sąsiedzi z tabeli mają dodatni zwrot netto (koszt bazowy, od 2025).
+Obok werdyktu: Deflated Sharpe Ratio przy liczbie prób 60 + 11 = 71 (rozrzut Sharpe'a z prób tego etapu).
+Najwyżej papier; o DEMO decyduje Karol dla konkretnej strategii.
 
 ## Poza etapem 1
 
-- Etap 2 (intraday, dane M1/M5 z terminala danych): 5 ORB, 19 VWAP fade, 33 grid bot, 39 London breakout.
+- Etap 2 (świece H1/M5/M1 z terminala danych): 5 ORB, 14 overnight drift, 19 VWAP fade, 33 grid bot,
+  39 London breakout.
 - Etap 3 (dane spoza MT5, wymagają zgody na pobranie): 1 momentum akcji, 3 HFEA, 11 9Sig, 12 covered calls,
-  23 krzywa VIX, 28 rotacja sektorowa (za krótka historia sektorów u brokera), 29 funding rate, 30 GEM, 34 PEAD.
+  23 krzywa VIX, 28 rotacja sektorowa, 29 funding rate, 30 GEM, 34 PEAD.
