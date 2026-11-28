@@ -1,7 +1,12 @@
 # Pakiet 40, nr 2: paper RSI(2) Connorsa na SP500.r
 
-Status: PROJEKT. Przegląd koordynatora zakończony 27.11.2026 (stan z commitów 37255cf i 074c0d4). Została decyzja
-Karola o progu hamulca i o kryteriach oceny; do tego czasu skrypt odmawia startu.
+Status: PRZYJĘTE przez Karola 28.11.2026, paper działa od sesji 30.11.2026. Przegląd koordynatora zakończony
+27.11.2026 (stan z commitów 37255cf i 074c0d4).
+
+Decyzja Karola z 28.11.2026. Na pytanie „Startujemy papier RSI(2) z hamulcem obsunięcia 20% i oceną po co najmniej
+3 miesiącach i 3 zamkniętych pozycjach, czy wolisz hamulec 15%?” Karol odpowiedział: „Hamulec 15%”.
+Próg hamulca: 15% od szczytu. Pytanie było łączne, więc kryteria oceny z ostatniej sekcji sesja przyjmuje jako
+zaakceptowane tą samą odpowiedzią (to interpretacja sesji; Karol może je zmienić osobno).
 
 Decyzja Karola z 27.11.2026 po wyniku etapu 1 (reguły v2, commit 230c641): „Najpierw papier”.
 Paper nie jest nowym testem statystycznym i nie zmienia werdyktu badania (PASS przy DSR 0,32, czyli bez
@@ -31,7 +36,7 @@ z modelem. Nic nie idzie do brokera. O DEMO decyduje Karol osobno, po raporcie z
 - Koszt bazowy jak w backteście: połowa spreadu (z pomiaru na tickach) + 1 pb na stronę, prowizja 0 (indeks),
   finansowanie według swapu z warunków brokera za dni kalendarzowe od wartości pozycji na zamknięciu.
 - Hamulec obsunięcia `astraljet.lab.drawdown_brake`: próg to wymagany parametr, ustala go Karol.
-  Po zadziałaniu sygnał jest ignorowany (waga 0) do zwolnienia przez Karola.
+  Obowiązuje 15% od szczytu (decyzja z 28.11.2026; w badaniu od 2025 największe obsunięcie to 8,4%). Po zadziałaniu sygnał jest ignorowany (waga 0) do zwolnienia przez Karola.
 - Dzień t jest księgowany dopiero, gdy jest zakończony (data świecy wcześniejsza niż bieżący dzień serwera).
   Świeca bieżącego dnia jest pomijana. Dzień serwera skrypt liczy jako UTC+2 (stała `SERVER_OFFSET_H`).
   Od końca marca serwer chodzi w UTC+3: przebieg o 23:45 uzna wtedy świecę z tego dnia za niezakończoną
@@ -56,6 +61,12 @@ bierze z tego pliku. Stan i raport poza Git: `.runtime/paper-pakiet40/`.
 Start (raz, ręcznie, po akceptacji reguł i decyzji o progu): odczyt D1 `SP500.r` do katalogu danych paper, potem
 `scripts/paper_pakiet40.py --prog-hamulca <próg> --prog-decyzja "Karol, <data>" --start <dzień>`.
 
+Start wykonany 28.11.2026 (sobota): próg 0,15, dzień startu 30.11.2026, czyli pierwsza sesja po decyzji.
+Pierwszy sygnał powstaje z zamknięcia 30.11, pierwsza możliwa transakcja to otwarcie 01.12. Terminal danych był
+tego dnia wyłączony, więc jednorazowy odczyt do założenia stanu poszedł z terminala głównego (tylko dane rynkowe,
+świece do 27.11). Z tego odczytu nic nie zostało zaksięgowane. Codzienne odczyty robi wrapper z terminala danych
+i za każdym razem zapisuje cały plik od nowa.
+
 ## Porównanie z modelem
 
 Co miesiąc: zwrot paper obok zwrotu modelu `backtest_d1.simulate` na tych samych plikach, od dnia startu paper
@@ -67,7 +78,7 @@ Przebieg próbny (27.11.2026, katalog tymczasowy, zamrożona kopia danych, start
 tylko drogę na okresie już obejrzanym w badaniu: 488 dni, 44 zlecenia po 0,3–0,4 lota, zero odmów bramki,
 paper +11,0% obok modelu +14,3% (pozycja to około 85% kapitału przez zaokrąglenie do lota). To nie jest nowy wynik.
 
-## Czas trwania i ocena (propozycja do decyzji Karola)
+## Czas trwania i ocena (przyjęte 28.11.2026 razem z progiem hamulca)
 
 - Strategia jest w rynku przez około 11% dni, czyli kilka transakcji na kwartał. Paper sprawdzi wykonanie
   (sygnały, księgowania, koszty). Przewagi nie sprawdzi: na to próba będzie za krótka.
